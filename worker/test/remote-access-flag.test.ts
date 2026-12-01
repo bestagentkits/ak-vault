@@ -16,6 +16,7 @@ declare global {
     interface Env {
       TEST_DEPLOYED_REMOTE_ACCESS: string;
       TEST_DEPLOYED_INPUT_REQUESTS: string;
+      TEST_DEPLOYED_LEASES: string;
     }
   }
 }
@@ -26,6 +27,7 @@ describe('remote access flag', () => {
   it('is on in production and staging as deployed, with input requests', () => {
     expect(JSON.parse(env.TEST_DEPLOYED_REMOTE_ACCESS)).toEqual({ production: 'true', staging: 'true' });
     expect(JSON.parse(env.TEST_DEPLOYED_INPUT_REQUESTS)).toEqual({ production: 'true', staging: 'true' });
+    expect(JSON.parse(env.TEST_DEPLOYED_LEASES)).toEqual({ production: 'true', staging: 'true' });
   });
 
   for (const value of ['false', 'TRUE', '1', '', ' true']) {
