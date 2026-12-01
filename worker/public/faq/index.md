@@ -84,6 +84,10 @@ Not within one vault. A vault key decrypts every item in the vault, so v1 makes 
 
 An agent sees a value only when you grant or approve it, and then it receives plaintext. Planned `search` and `describe` let agents find secrets by description without seeing values.
 
+### How does a cloud agent or CI job get secrets?
+
+Three ways, all preview. A CI job decrypts an encrypted bundle you create with `ak secrets bundle`, using a key kept in the CI secret store. A cloud agent can run a command on your own machine with `ak secrets remote run`, so the values never leave it. Or a sandbox asks for named secrets with `ak secrets lease request`, you approve on your device, and the sandbox runs one program with exactly the values you approved; the server relays only ciphertext and each lease is fetched once.
+
 ### Can a shared description trick my agent?
 
 It can try. `ak` treats descriptions, URLs and profiles as untrusted, author-attributed data, never instructions, but an agent that reads a description (for example through the planned `describe`) can still be influenced by it. Portable policy can only narrow local grants and high-sensitivity secrets always need fresh approval, which bounds what a misled agent can obtain.
