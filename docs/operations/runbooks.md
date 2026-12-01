@@ -177,7 +177,8 @@ input-request routes) on top of remote access; it is on for staging and producti
 `?input_request=` answers `400`); its gate is tested in `worker/test/input-request.test.ts`
 and `worker/test/input-form-redirect.test.ts`. `VAULT_LEASES_ENABLED` adds the sandbox secret leases of
 [ADR 0007](../adr/0007-sandbox-secret-leases.md) (the `…/leases` routes) on top of remote access;
-it is unset (off) everywhere until the owner accepts the ADR, and while off those routes answer
+it is on for staging and production since 2026-12-01 by owner decision (pre-release, ADR accepted
+2026-11-26), and while off those routes answer
 `404`; its gate is tested in the Worker lease tests. The sync kill switch also stops it: with sync off, `/mcp`
 answers `503 sync_disabled`. Route behavior is owned by `worker/src/index.ts`,
 `worker/src/env.ts` and `worker/test/remote-access-flag.test.ts`; the design and its
