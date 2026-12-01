@@ -59,7 +59,7 @@ describe('sandbox leases: flags', () => {
         expect(res.json.error.code).toBe('not_found');
       }
     }
-    // Unset (the deployed default) is off too.
+    // The pool default ('false') is off too.
     expect((await call(fx.owner, 'GET', leasesPath(fx))).status).toBe(404);
     expect((await memberCall(fx.owner, 'GET', leasesPath(fx))).status).toBe(200);
   });
