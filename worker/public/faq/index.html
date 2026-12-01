@@ -165,6 +165,14 @@
         },
         {
           "@type": "Question",
+          "name": "How does a cloud agent or CI job get secrets?",
+          "acceptedAnswer": {
+            "@type": "Answer",
+            "text": "Three ways, all preview. A CI job decrypts an encrypted bundle you create with ak secrets bundle, using a key kept in the CI secret store. A cloud agent can run a command on your own machine with ak secrets remote run, so the values never leave it. Or a sandbox asks for named secrets with ak secrets lease request, you approve on your device, and the sandbox runs one program with exactly the values you approved; the server relays only ciphertext and each lease is fetched once."
+          }
+        },
+        {
+          "@type": "Question",
           "name": "Can a shared description trick my agent?",
           "acceptedAnswer": {
             "@type": "Answer",
@@ -319,6 +327,7 @@
           <div class="faq">
             <details><summary>Can I give a teammate access to just one secret?</summary><div><p>Not within one vault. A vault key decrypts every item in the vault, so v1 makes no per-secret access claim. Put the secrets you want to share in a separate shared vault.</p></div></details>
             <details><summary>Do agents see the values?</summary><div><p>An agent sees a value only when you grant or approve it, and then it receives plaintext. Planned <code>search</code> and <code>describe</code> let agents find secrets by description without seeing values.</p></div></details>
+            <details><summary>How does a cloud agent or CI job get secrets?</summary><div><p>Three ways, all preview. A CI job decrypts an encrypted bundle you create with <code>ak secrets bundle</code>, using a key kept in the CI secret store. A cloud agent can run a command on your own machine with <code>ak secrets remote run</code>, so the values never leave it. Or a sandbox asks for named secrets with <code>ak secrets lease request</code>, you approve on your device, and the sandbox runs one program with exactly the values you approved; the server relays only ciphertext and each lease is fetched once.</p></div></details>
             <details><summary>Can a shared description trick my agent?</summary><div><p>It can try. <code>ak</code> treats descriptions, URLs and profiles as untrusted, author-attributed data, never instructions, but an agent that reads a description (for example through the planned <code>describe</code>) can still be influenced by it. Portable policy can only narrow local grants and high-sensitivity secrets always need fresh approval, which bounds what a misled agent can obtain.</p></div></details>
             <details><summary>What happens when I remove a member?</summary><div><p>The vault moves to a new key epoch wrapped only to the remaining members, and affected items are marked to rotate. Values the member already saw cannot be taken back.</p></div></details>
           </div>
