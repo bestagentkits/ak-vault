@@ -18,6 +18,7 @@ import {
   parseJson,
   parseMembershipResumePoint,
   resumeMembershipChain,
+  verifyMembershipChain,
   verifyMembershipChainForResume,
   type MembershipEvent,
   type MembershipResumePoint,
@@ -164,6 +165,31 @@ export class MembershipStore {
     if ('point' in resume) return resumeMembershipChain(resume.point, resume.head, [event], opts);
     logMembershipResumeFallback(resume.reason);
     return verifyMembershipChainForResume([...this.chain(), event], opts);
+  }
+
+  /**
+   * The cached state, refused (`internal`) unless it describes the last stored
+   * event: a verifier that trusts it instead of replaying the chain fails closed
+   * on a state that is behind or beside its own chain.
+   */
+  verifiedHead(): MembershipState {
+    const state = this.requireState();
+    const last = this.lastEvent();
+    if (!last || last.seq !== state.seq || last.hash !== state.head) throw new ApiError('internal');
+    return state;
+  }
+
+  /**
+   * The verified state at `seq`, below the head: a replay of the stored prefix up to
+   * `seq` only, pinned to the stored vault ID and trust anchor.
+   */
+  stateAt(seq: number): MembershipState {
+    const head = this.requireState();
+    const prefix = this.sql
+      .exec<{ event_json: string }>('SELECT event_json FROM membership_events WHERE seq <= ? ORDER BY seq', seq)
+      .toArray()
+      .map((r) => parseJson(r.event_json));
+    return verifyMembershipChain(prefix, { vaultId: head.vault_id, trustedAnchor: head.trust_anchor });
   }
 
   /** Every stored event, genesis first (for verifiers that replay the chain). */

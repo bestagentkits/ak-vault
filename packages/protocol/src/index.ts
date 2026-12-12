@@ -273,6 +273,7 @@ export {
   parseSealKeyDoc,
   signSealKeyDoc,
   verifySealKeyDoc,
+  verifySealKeyDocAgainstState,
   type SealKeyDoc,
   type UnsignedSealKeyDoc,
   type VerifySealKeyDocOptions,
