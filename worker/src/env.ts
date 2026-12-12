@@ -84,7 +84,8 @@ export function refuseLegacyRoleSet(env: Pick<Env, 'VAULT_REFUSE_LEGACY_ROLE_SET
  * is a positive decimal integer (no sign, no leading zero, at most
  * `Number.MAX_SAFE_INTEGER`); otherwise the default. A malformed value falls back to
  * the default rather than refusing every genesis: the default is the bound the spec
- * publishes, so a typo can never lift the cap, and `/v1/meta` shows the value in force.
+ * publishes, so a malformed value never lifts the cap above the default. It can still
+ * leave an intended lower cap at the default, so compare `/v1/meta` with the intent.
  */
 export function vaultsPerAccount(env: Pick<Env, 'VAULT_VAULTS_PER_ACCOUNT'>): number {
   const raw = env.VAULT_VAULTS_PER_ACCOUNT;

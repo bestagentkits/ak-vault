@@ -377,8 +377,9 @@ already holds `vaults_per_account` vaults ([spec §10](../protocol/v1/spec.md#10
 `LIMITS.vaults_per_account` in `worker/src/limits.ts`. A deployment sets its own with
 the `VAULT_VAULTS_PER_ACCOUNT` Worker variable (contract: `vaultsPerAccount` in
 `worker/src/env.ts`): a positive decimal integer; unset or malformed means the
-default, so a typo never lifts the cap. Check the value in force at `/v1/meta`
-`limits.vaults_per_account` after a deploy.
+default, so a malformed value never lifts the cap above the default. It can still leave
+an intended lower cap at the default, so after a deploy compare `/v1/meta`
+`limits.vaults_per_account` with the value you meant to set.
 
 - **Staging.** The smoke and restore-rehearsal scripts each create a vault per run
   on one test account, so staging needs a higher cap before they run more than three
