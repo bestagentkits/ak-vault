@@ -1,7 +1,7 @@
 /**
  * HTTP client of the platform log disclosure scan: a synthetic ES256 issuer the
  * lab Worker trusts (inline JWKS), and requests made the way a real client makes
- * them (device-bound token, AKV-Proof over method, URL and body, Idempotency-Key
+ * them (device-bound token, AKV-Auth-Proof over method, URL and body, Idempotency-Key
  * on writes). Every credential it sends and every response it receives is handed
  * to the run's NeedleSet and response log, so the scan covers them; nothing here
  * prints a token, proof, key or body.
@@ -136,7 +136,7 @@ export class LabClient {
     if (opts.proof !== undefined) proof = opts.proof;
     else if (device && token) proof = buildProof({ htm: method, htu: url, ts: Date.now(), token, body: bytes, secretKey: opts.proofSecret ?? device.keys.signSecret });
     if (proof) {
-      headers['AKV-Proof'] = proof;
+      headers['AKV-Auth-Proof'] = proof;
       this.credential('proofs', proof);
     }
     const idem = opts.idempotencyKey === undefined ? (method === 'GET' ? null : `idem-${randomId()}`) : opts.idempotencyKey;

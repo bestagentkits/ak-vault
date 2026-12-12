@@ -228,7 +228,18 @@ export {
   type VerifyAuditOptions,
   type AuditChainEntry,
 } from './audit.js';
-export { AUDIT_EVENT_TYPES, AUDIT_MCP_OUTCOMES, MAX_AUDIT_CLIENT_ID, MAX_AUDIT_SUBJECT_DEVICES, parseAuditEvent, type AuditEvent } from './audit-events.js';
+export {
+  AUDIT_ATTESTATION_FLAGS,
+  AUDIT_EVENT_TYPES,
+  AUDIT_MCP_OUTCOMES,
+  AUDIT_READ_EVENT_TYPES,
+  auditAttestationFlags,
+  MAX_AUDIT_CLIENT_ID,
+  MAX_AUDIT_SUBJECT_DEVICES,
+  parseAuditEvent,
+  type AuditAttestationFlag,
+  type AuditEvent,
+} from './audit-events.js';
 export { effectiveGrant, parsePolicy, type LocalGrant, type PortablePolicy } from './policy.js';
 export {
   MAX_POLICY_ITEM_IDS,

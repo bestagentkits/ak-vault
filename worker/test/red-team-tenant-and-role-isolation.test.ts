@@ -75,19 +75,26 @@ describe('red team: cross-tenant token', () => {
 });
 
 describe('red team: read-only identities', () => {
-  it('reader and machine devices are refused on every write route and the vault does not move', async () => {
+  it('reader and machine devices are refused on every write route but the machine audit append, and nothing else moves', async () => {
     const fx = await VaultFixture.create('shared');
     const reader = await fx.addDevice({ account: `acct-${randomId()}`, role: 'reader' });
     const machine = await fx.addDevice({ kind: 'machine' });
     const itemId = randomId();
     expect((await fx.write(fx.owner, itemId, 0, v)).status).toBe(200);
     const before = await snapshot(fx);
-    for (const device of [reader, machine]) {
-      const results = await writeEverything(fx, device, itemId);
-      expect(statuses(results)).toEqual(every(WRITE_ROUTES, 403));
-      expect(codes(results)).toEqual(every(WRITE_ROUTES, 'forbidden'));
-    }
+    const readerResults = await writeEverything(fx, reader, itemId);
+    expect(statuses(readerResults)).toEqual(every(WRITE_ROUTES, 403));
+    expect(codes(readerResults)).toEqual(every(WRITE_ROUTES, 'forbidden'));
     expect(await snapshot(fx)).toEqual(before);
+
+    // Spec §9.4: a machine device may append audit entries (its reads) and nothing else.
+    const machineResults = await writeEverything(fx, machine, itemId);
+    const refused = WRITE_ROUTES.filter((r) => r !== 'audit');
+    expect(statuses(machineResults)).toEqual({ ...every(refused, 403), audit: 201 });
+    expect(codes(machineResults)).toEqual({ ...every(refused, 'forbidden'), audit: undefined });
+    const after = await snapshot(fx);
+    expect({ ...after, audit: before.audit }).toEqual(before);
+    expect(after.audit.entries.map((e: { device_id: string }) => e.device_id)).toEqual([machine.keys.record.device_id]);
     // Both still read the item.
     expect((await fx.get(reader, `/items/${itemId}`)).status).toBe(200);
     expect((await fx.get(machine, `/items/${itemId}`)).status).toBe(200);

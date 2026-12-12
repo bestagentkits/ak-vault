@@ -41,7 +41,7 @@ func (f *fakeWorker) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	mac := hmac.New(sha256.New, []byte(f.secret))
 	mac.Write([]byte(ts + "\n"))
 	mac.Write(body)
-	if base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) != r.Header.Get("AKV-Webhook-Signature") {
+	if base64.RawURLEncoding.EncodeToString(mac.Sum(nil)) != r.Header.Get("AKV-Webhook-Auth-Signature") {
 		f.t.Errorf("webhook signature does not verify")
 		w.WriteHeader(http.StatusUnauthorized)
 		return

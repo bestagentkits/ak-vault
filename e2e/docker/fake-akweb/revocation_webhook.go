@@ -1,7 +1,7 @@
 package main
 
 // The revocation feed to the Worker (spec §9.3): POST the batch with
-// AKV-Webhook-Timestamp and AKV-Webhook-Signature = b64url(HMAC-SHA256(
+// AKV-Webhook-Timestamp and AKV-Webhook-Auth-Signature = b64url(HMAC-SHA256(
 // secret, ts "\n" body)). A 409 means the event was already applied and
 // counts as delivered; network errors and 5xx are retried.
 
@@ -121,7 +121,7 @@ func (w *webhookSender) post(ctx context.Context, body []byte) (int, error) {
 	}
 	req.Header.Set("Content-Type", "application/json")
 	req.Header.Set("AKV-Webhook-Timestamp", ts)
-	req.Header.Set("AKV-Webhook-Signature", sig)
+	req.Header.Set("AKV-Webhook-Auth-Signature", sig)
 	resp, err := w.client.Do(req)
 	if err != nil {
 		return 0, fmt.Errorf("webhook: %w", err)

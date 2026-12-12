@@ -24,12 +24,14 @@
  *
  * `proof-origin` is only for a local `wrangler dev --env staging` run, where the
  * runtime rewrites request URLs to the route host with the local protocol; pass
- * http://vault-staging.agentkit.best so AKV-Proof binds the URL the Worker sees.
+ * http://vault-staging.agentkit.best so AKV-Auth-Proof binds the URL the Worker sees.
  *
  * The vault account is the token `sub`. The two smoke devices are reused across
  * runs (see staging-smoke-device-state.ts) because ak-web binds device keys per
- * account and caps them; each run creates a fresh vault, which the Worker does not
- * cap per account. Checks: healthz, meta (sync on, issuer matches ak-web's tokens),
+ * account and caps them; each run creates a fresh vault, which counts against the
+ * Worker's `vaults_per_account` cap (spec §10): once the smoke account holds that
+ * many vaults, genesis fails with `403 quota_exceeded` (staging raises the cap with
+ * `VAULT_VAULTS_PER_ACCOUNT`, see the runbook "Per-account vault cap"). Checks: healthz, meta (sync on, issuer matches ak-web's tokens),
  * genesis (with the owner wrap), enrolling a second device with its wrap (checked
  * against the signed digest), a write, a CAS conflict that is preserved, and that a
  * stale offline write cannot resurrect a deleted item. Prints only step names, HTTP
@@ -107,7 +109,7 @@ async function main(): Promise<void> {
     if (device) {
       const { token } = await tokenFor(device.label, device.secrets.signSeed);
       headers['Authorization'] = `Bearer ${token}`;
-      headers['AKV-Proof'] = buildProof({ htm: method, htu: `${proofOrigin}${path}`, ts: Date.now(), token, body: bytes, secretKey: device.keys.signSecret });
+      headers['AKV-Auth-Proof'] = buildProof({ htm: method, htu: `${proofOrigin}${path}`, ts: Date.now(), token, body: bytes, secretKey: device.keys.signSecret });
     }
     if (method !== 'GET') headers['Idempotency-Key'] = randomId();
     if (bytes.length > 0) headers['Content-Type'] = 'application/json';

@@ -1,6 +1,6 @@
 /**
  * Transport proof of possession (spec §9.2):
- *   AKV-Proof: b64(cjson(proof)) "." b64(sig)
+ *   AKV-Auth-Proof: b64(cjson(proof)) "." b64(sig)
  *   proof = {htm, htu, ts, jti, ath: b64 sha256(token), bh: b64 sha256(body)}
  * signed with context `akv1/proof` by the device whose device_id == token `did`.
  */

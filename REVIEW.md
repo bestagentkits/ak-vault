@@ -23,7 +23,8 @@ contract in the [spec](./docs/protocol/v1/spec.md); attacks and their tests in t
   key, no clawback, withheld updates, plaintext released to `run`.
 - **Fail closed.** Unknown, malformed, unverifiable or unavailable means refuse.
 - **Least privilege.** Separate vaults for separate trust; reader and machine
-  identities cannot write; scope never crosses vaults.
+  identities cannot write (a machine may only append its own audit entries, spec §7);
+  scope never crosses vaults.
 - **Opt-in.** Nothing turns sync on implicitly.
 - **No claims without proof.** Every guarantee in docs has a vector or a test.
 - **Boring, audited crypto.** Spec-listed primitives from audited libraries only.

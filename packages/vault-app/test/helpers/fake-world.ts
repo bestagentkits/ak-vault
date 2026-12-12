@@ -680,7 +680,7 @@ export class FakeWorld {
     const device = st.devices.find((d) => d.device_id === who.did && d.account === who.sub);
     if (!device) return apiError(403, 'forbidden');
     try {
-      const proof = verifyProof(headers.get('AKV-Proof') ?? '', {
+      const proof = verifyProof(headers.get('AKV-Auth-Proof') ?? '', {
         htm: method, htu: url.href, token, body: utf8Encode(body), now: Date.now(), signPub: device.sign_pub,
         isReplay: (jti) => this.jtis.has(jti),
       });

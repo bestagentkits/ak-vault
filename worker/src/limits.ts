@@ -7,6 +7,14 @@ export const LIMITS = {
   envelope_max_bytes: 64 * 1024,
   /** Max request body bytes for any API request. */
   request_body_max_bytes: 256 * 1024,
+  /**
+   * Default max vaults one account may create (counted at genesis, by `owner_account`;
+   * spec §10). A deployment sets its own with `VAULT_VAULTS_PER_ACCOUNT`
+   * (`vaultsPerAccount` in env.ts); `/v1/meta` publishes the value in force. Never
+   * checked on a rekey, a recovery enrollment or any other op. Vaults created before
+   * the cap shipped are not counted.
+   */
+  vaults_per_account: 3,
   /** Max distinct items (live or tombstoned) per vault. */
   items_per_vault: 2000,
   /**
@@ -44,6 +52,12 @@ export const LIMITS = {
   audit_batch_max: 100,
   /** Max audit entries per vault. */
   audit_entries_per_vault: 100_000,
+  /**
+   * Max audit entries one `machine` device may append to a vault, over the vault's
+   * life (1% of `audit_entries_per_vault`), so one machine identity cannot fill the
+   * vault's audit stream. Human writers are bounded by the vault total only.
+   */
+  machine_audit_entries_per_device: 1_000,
   /** `GET /audit` page size. */
   audit_page_max: 500,
   /** Max wraps in one upload. */

@@ -1,7 +1,7 @@
 /** Reproduce membership, records, checkpoints, audit, policy and proof vectors. */
 import { describe, expect, it } from 'vitest';
 import {
-  AUDIT_EVENT_TYPES, applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
+  AUDIT_EVENT_TYPES, AUDIT_READ_EVENT_TYPES, auditAttestationFlags, applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
   openItem, sasCode, sasDigest, sasTranscript, signKeyPairFromSeed, b64encode, utf8Decode, validateWrapRecipients, verifyAuditChain,
   parseAuditEvent, parseAuditEventEnvelope, verifyAuditCheckpoint, verifyCheckpoint, verifyMembershipChain, verifyProof, verifyRecord, wrapsDigest,
   type ItemState, type VerifyChainOptions,
@@ -146,6 +146,12 @@ describe('audit.json', () => {
     const parsed = every.events.map((e: Vec) => parseAuditEvent(e.event));
     expect(parsed.filter((p: Vec) => p.known).map((p: Vec) => p.type).sort()).toEqual([...AUDIT_EVENT_TYPES]);
     expect(parsed.filter((p: Vec) => !p.known)).toHaveLength(1);
+  });
+  it('secret_read is the only read event type', () => {
+    expect([...AUDIT_READ_EVENT_TYPES]).toEqual(['secret_read']);
+  });
+  it.each(named(v.attestation))('attestation %s', (_n, c: Vec) => {
+    expect(auditAttestationFlags(parseAuditEvent(c.event), c.attested_device_id, c.attested_kind)).toEqual(c.flags);
   });
 });
 

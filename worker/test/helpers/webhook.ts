@@ -19,15 +19,27 @@ export async function hmac(secret: string, ts: string, body: Uint8Array): Promis
 
 export async function sendRevocation(
   body: RevocationBody,
-  opts: { secret?: string; ts?: number; signature?: string; env?: Partial<Env>; raw?: Uint8Array } = {},
+  opts: {
+    secret?: string;
+    ts?: number;
+    signature?: string;
+    /** Header names the signature is sent under; default the current `AKV-Webhook-Auth-Signature` only. */
+    signatureHeaders?: string[];
+    /** Extra headers, set before the signature. */
+    headers?: Record<string, string>;
+    env?: Partial<Env>;
+    raw?: Uint8Array;
+  } = {},
 ): Promise<Response> {
   const full = { v: 1, event_id: randomId(), revoke_sids: [], revoke_dids: [], min_iat: [], ...body };
   const bytes = opts.raw ?? utf8Encode(JSON.stringify(full));
   const ts = String(opts.ts ?? Math.floor(Date.now() / 1000));
   const signature = opts.signature ?? (await hmac(opts.secret ?? env.REVOCATION_WEBHOOK_SECRET!, ts, bytes));
+  const headers: Record<string, string> = { ...opts.headers, 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts };
+  for (const name of opts.signatureHeaders ?? ['AKV-Webhook-Auth-Signature']) headers[name] = signature;
   return fetchRaw(
     '/internal/v1/revocations',
-    { method: 'POST', body: bytes, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': signature } },
+    { method: 'POST', body: bytes, headers },
     opts.env ?? {},
   );
 }

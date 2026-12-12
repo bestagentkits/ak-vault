@@ -1,6 +1,7 @@
 /** Public, unauthenticated endpoints: `/healthz` and `/v1/meta`. Both work with the kill switch on. */
-import { remoteAccessEnabled, type Env } from '../env.js';
+import { remoteAccessEnabled, vaultsPerAccount, type Env } from '../env.js';
 import { okResult, type ApiResult } from '../http/errors.js';
+import { META_PROOF_HEADER } from '../http/renamed-header.js';
 import { LIMITS, PROTOCOL_VERSIONS, REMOTE_ACCESS_LIMITS, WORKER_VERSION } from '../limits.js';
 
 export function syncEnabled(env: Pick<Env, 'VAULT_SYNC_ENABLED'>): boolean {
@@ -13,19 +14,21 @@ export function healthz(env: Env): ApiResult {
 
 export function meta(env: Env): ApiResult {
   const remote = remoteAccessEnabled(env);
+  // Limits a deployment may configure are published as the value in force, not the default.
+  const limits = { ...LIMITS, vaults_per_account: vaultsPerAccount(env) };
   return okResult({
     version: WORKER_VERSION,
     protocol_versions: PROTOCOL_VERSIONS,
     sync_enabled: syncEnabled(env),
     remote_access: remote,
     // Remote-access limits appear only where the routes serve (spec §3.7: writers key off `lookup_tags_max`).
-    limits: remote ? { ...LIMITS, ...REMOTE_ACCESS_LIMITS } : LIMITS,
+    limits: remote ? { ...limits, ...REMOTE_ACCESS_LIMITS } : limits,
     auth: {
       token_alg: 'ES256',
       issuer: env.VAULT_ISSUER,
       audience: env.VAULT_AUDIENCE,
       scopes: ['vault:read', 'vault:write'],
-      proof_header: 'AKV-Proof',
+      proof_header: META_PROOF_HEADER,
       idempotency_header: 'Idempotency-Key',
     },
   });

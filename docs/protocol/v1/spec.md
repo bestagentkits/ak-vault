@@ -191,8 +191,8 @@ opaque bundle (`GET /v1/vaults/{vid}/recovery`) to a current owner device, and t
 bundle or the signed membership log (`GET /v1/vaults/{vid}/membership`, read-only) to a
 fresh device when all of these hold: the token `sub` is the vault's `owner_account`; the token `did` is
 neither a current nor a removed device; the request carries
-`AKV-Device-Key: <b64 Ed25519 sign_pub>` with `kid(sign_pub) == did`; and `AKV-Proof`
-verifies against that key; and the token's session kind (§9.1) is `email_otp`. A device outside
+`AKV-Device-Key: <b64 Ed25519 sign_pub>` with `kid(sign_pub) == did`; and the proof
+(`AKV-Auth-Proof`, §9 item 2) verifies against that key; and the token's session kind (§9.1) is `email_otp`. A device outside
 membership whose session kind is `api_key_device` or `machine` is refused (`403`) on this
 path (the bundle and membership reads) and on recovery enrollment, so a leaked API key or a CI
 runner cannot collect recovery bundles by itself. Once an owner device approves such a
@@ -1575,6 +1575,34 @@ batches and covered by audit checkpoints (context `akv1/audit-checkpoint`,
 witnessed audit checkpoint is detected by chain replay. The server's operational log
 is separate and never contains item names or values.
 
+**Attested appender.** The Worker records, beside each entry, the `device_id` of the
+authenticated device that appended it (the token `did` whose proof verified), and
+`GET /v1/vaults/{vid}/audit` returns it with every entry:
+`{"seq","entry","device_id"}`. Entries appended before the Worker recorded it carry
+`"device_id": null` (unattested). The attestation is outside the AEAD and the chain
+hash: it is the server's word, not the device's. It lets a reader catch a member
+device that writes in another device's name, or a `machine` device that writes
+anything but its reads (§7.1, "Attestation checks"); it does not protect against a
+server that lies about who appended, which can also rewrite it at will.
+
+**Machine appends.** A `machine` device, read-only everywhere else (§9 item 4), may
+append audit entries so its reads leave a trace in the owner-readable stream. Its
+appends follow every rule above (current key epoch only, chain continuity, unique
+nonces) and two more: the body MUST NOT carry an audit checkpoint (`403 forbidden`;
+only a human writer signs one), and the device may have at most
+`machine_audit_entries_per_device` (§10) attested entries in the vault over the
+vault's life, so one machine identity cannot fill `audit_entries_per_vault`; past it
+the append is `403 quota_exceeded`. Removing the device and enrolling a new one gives
+the new device ID its own quota.
+
+A machine client MUST NOT let a refused audit append (`quota_exceeded`, or any other
+refusal or transport failure) block the read or the `run` it records: the read has
+already happened, and the stream records only the reads a machine reports. It
+MUST surface a `quota_exceeded` append to its operator (for example a warning on
+stderr naming the quota and that the device's reads are no longer recorded) and
+SHOULD suggest replacing the device, which starts a new quota. A client never retries
+a `quota_exceeded` append.
+
 ### 7.1 Event plaintext
 
 The plaintext of an entry is the canonical JSON of one event object. Every writer
@@ -1599,6 +1627,7 @@ listed field is required unless marked optional):
 | Type | Fields |
 |---|---|
 | `item_put`, `item_delete`, `conflict_settled`, `profile_invalid` | `item_id`, `revision` |
+| `secret_read` | `item_id`, `revision` |
 | `profile_provenance_invalid` | `item_id`, `revision`, `field` |
 | `device_add`, `device_remove` | `subject_device_id` |
 | `rekey`, `recover`, `recovery_rotate` | none |
@@ -1622,6 +1651,23 @@ protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
 `outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
 `duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
 `pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+
+`secret_read` records that the acting device decrypted the value of item `item_id` at
+`revision` (for a `run`, an export or a reveal); it names neither the secret nor the
+purpose. It is the one **read event type** (`AUDIT_READ_EVENT_TYPES`): the only type a
+`machine` device writes.
+
+**Attestation checks.** A reader that shows the stream compares each decrypted event
+with its attested `device_id` (§7) and the `kind` the membership state (§4) records for
+that device, current or removed (`auditAttestationFlags`; vectors: `audit.json`
+`attestation`). It MUST flag `device_id_mismatch` when the event's `device_id` differs
+from the attested one, and `machine_non_read_event` when the attested device's kind is
+not `human` (a `machine` device, or one the reader cannot find in the membership
+state) and the event type is not a read event type, an unknown type included. An
+unattested entry (`null`) is not flagged; only `null` is unattested, and any string,
+the empty string included, is an attestation compared as given (so `""` is always flagged
+`device_id_mismatch`). Flags are warnings shown with the entry: they
+never refuse the entry or the chain, and the chain checks above are unchanged.
 
 A reader parses a defined type strictly: a missing or malformed field, or a field its
 type does not carry (unknown fields included), is `bad_request` and the entry is
@@ -1785,7 +1831,7 @@ devices that honor it, not what a vault member can decrypt (§3).
    any `3xx` answer is a load failure, whatever its target. If the JWKS
    cannot be loaded the server fails closed (`503`) and backs off for 30 s before
    fetching again; it never serves expired keys.
-2. `AKV-Proof: <b64(cjson(proof))>.<b64(sig)>`, proof =
+2. `AKV-Auth-Proof: <b64(cjson(proof))>.<b64(sig)>`, proof =
    `{"htm","htu","ts","jti","ath","bh"}` (`ath`/`bh` = b64 sha256 of token / body),
    signed with context `akv1/proof` by the device whose `device_id == did`. Valid for
    ±60 s; `jti` single-use per device for 120 s. Single use holds across a restart of
@@ -1795,6 +1841,19 @@ devices that honor it, not what a vault member can decrypt (§3).
    point, so a later restart before any proof was accepted never moves it forward. After such a restart a client's fresh proofs are refused for up to 60 s; it
    waits out `Retry-After` and retries with a fresh proof, keeping its token, and MUST
    NOT treat this refusal as a revoked or expired session.
+   **Header name.** The name carries `auth` so the platform's live log stream (Cloudflare
+   tail redacts a header value only when its name contains `auth`, `key`, `secret`, `token`
+   or `jwt`) hides the value. The proof signs method, URL, token hash and body hash, never
+   the header name, so the rename changes no proof and no vector. During a transition the
+   server also accepts the earlier name `AKV-Proof`: it uses `AKV-Auth-Proof` when present,
+   else `AKV-Proof`; both present with different values is `400 bad_request`. Clients
+   SHOULD send only `AKV-Auth-Proof`; a later revision removes the earlier name
+   ([#267](https://github.com/bestagentkits/ak-vault/issues/267)).
+   `GET /v1/meta` `auth.proof_header` keeps the earlier name `AKV-Proof` during the
+   transition, because released clients refuse any other value there; it becomes
+   `AKV-Auth-Proof` in the same revision that removes the earlier name. A client of this
+   revision MUST accept either value in `auth.proof_header`, and SHOULD send only
+   `AKV-Auth-Proof`.
 3. Live revocation: a request consults the revocation registry (revoked `sid`,
    revoked `did`, per-`sub` minimum `iat`). Registry errors fail closed (`503`).
    **Short-lived tokens** (`exp - iat` positive and at most 120 s; vector
@@ -1807,14 +1866,26 @@ devices that honor it, not what a vault member can decrypt (§3).
    lease-identity routes (§9.6) keep the lookup.
    The registry is fed by `POST /internal/v1/revocations` with headers
    `AKV-Webhook-Timestamp: <unix s>` (±300 s) and
-   `AKV-Webhook-Signature: b64(HMAC-SHA256(secret, utf8(ts) || "\n" || body))`, body
+   `AKV-Webhook-Auth-Signature: b64(HMAC-SHA256(secret, utf8(ts) || "\n" || body))`, body
    `{"v":1,"event_id","revoke_sids":[…],"revoke_dids":[…],"min_iat":[{"sub","iat"}]}`.
    `event_id` is single-use: a retry of an already-applied event answers `409
    conflict`, which the sender MUST treat as delivered. Any `5xx` is retried.
+   The signature header is named for log redaction like the proof (item 2); during a
+   transition the server also accepts the earlier name `AKV-Webhook-Signature` with the
+   same precedence, and both present with different values is `400 bad_request`. That
+   check runs before the timestamp and signature checks, so such a request gets `400`
+   rather than `401` whether or not its signature is valid; the answer names the
+   headers, never a value. `AKV-Webhook-Timestamp` keeps its name.
 4. Authorization = token scope ∩ vault membership: `sub` must be a current member
    account and `did` a current device of that account. `reader` role and `machine`
    devices are read-only: they cannot write items, membership, wraps, checkpoints,
-   audit entries or the recovery bundle. Scope never grants cross-vault access. The
+   audit checkpoints or the recovery bundle (§3.13 lets any member device ask for and
+   cancel its own access approvals). A human device of a
+   `reader` cannot append audit entries either. The one write a `machine` device may make,
+   whatever its role, is an audit append (`POST …/audit` with entries only, under a
+   `vault:write` token), so it can record its reads; §7 gives its limits (current key
+   epoch, no checkpoint, `machine_audit_entries_per_device`), and the Worker attests
+   the appending device of every entry. Scope never grants cross-vault access. The
    only requests from a device outside membership are the recovery bundle fetch, the
    read-only membership fetch (§3.5) and the recovery-signed `device_add` that
    enrolls it, only for an `email_otp` session, and the four lease-identity routes of a
@@ -1986,7 +2057,8 @@ One connection per device; the device opts in by opening it.
 **Upgrade.** `GET /v1/relay` with `Upgrade: websocket`, `Authorization` (a sync token,
 item 1, whose `session_kind` is neither `machine` nor `browser`: the dashboard never
 answers relay calls), `AKV-Device-Key: <b64 Ed25519 sign_pub>` with
-`kid(sign_pub)` = `did`, and `AKV-Proof` (htm `GET`, htu the exact
+`kid(sign_pub)` = `did`, and `AKV-Auth-Proof` (item 2, which also covers the earlier
+name; htm `GET`, htu the exact
 `<origin>/v1/relay`, `ath` of the token, `bh` of the empty body) verified
 against that key. More than `relay_devices_per_account` open connections for the
 token `sub` → `429 rate_limited`. A new connection for the same `did` closes the old
@@ -2012,7 +2084,7 @@ closed. Any other frame closes the connection with 4400.
   current `human` device of the token `sub` whose `sign_pub` is the upgrade key, else
   close 4403. The server answers `ready`.
 - `reauth` carries a fresh sync token for the same `sub` and `did` and its proof (the
-  `AKV-Proof` header value: htm `GET`, htu the relay URL, `ath` of the new token, `bh`
+  `AKV-Auth-Proof` header value: htm `GET`, htu the relay URL, `ath` of the new token, `bh`
   of the empty body, fresh `jti`). It MUST arrive before the token in force expires,
   else close 4401. The server verifies token, revocation and proof as at the upgrade
   and answers `ready`. A token for another `sub` or `did` closes 4401.
@@ -2096,7 +2168,7 @@ checked against the table, valid and invalid.
 ### 9.8 MCP endpoint
 
 `POST /mcp` is the Worker's remote MCP endpoint, served only where remote access is
-enabled. It is not a `/v1` route and runs no `AKV-Proof` check; its credential is an
+enabled. It is not a `/v1` route and runs no proof check; its credential is an
 MCP access token. It obeys the sync kill switch: while the switch is off, `/mcp`
 answers `503 sync_disabled` (§10 error body) before any token check.
 
@@ -2230,14 +2302,33 @@ returns `quota_exceeded`. A request for a vault that has no genesis returns
 `not_found` and writes nothing; a rejected genesis also writes nothing, because the
 server checks the event, author, scope and proof signature before creating storage.
 
-A membership quota never blocks the rekey a removal requires, nor recovery. Owner
+A membership quota never blocks the rekey a removal requires. Owner
 `device_add`/`member_add` may not grow the vault past `devices_per_vault`, and a
 recovery `device_add` may add one more, so a rekey of every device fits
-`wraps_per_request`. Owner-authored wrap uploads and voluntary rekeys are refused past
+`wraps_per_request`. That one slot is the only room recovery has: while the vault
+holds `devices_per_vault` + 1 devices (a recovery enrollment into a full vault), a
+second recovery `device_add` is refused with `403 quota_exceeded`, so the lost
+device must be removed (and the vault rekeyed) before recovering again. Owner-authored wrap uploads and voluntary rekeys are refused past
 `wraps_per_vault`; a `rekey` that clears `rekey_required` and a recovery `device_add`
 are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`).
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 `rekey_required`.
+
+Audit appends are bounded by `audit_entries_per_vault` per vault and, for a `machine`
+device, by `machine_audit_entries_per_device` attested entries over the vault's life
+(§7); exceeding either is `403 quota_exceeded`.
+
+An account may create at most `vaults_per_account` vaults: a genesis (`PUT
+/v1/vaults/{vid}`) whose `owner_account` already owns that many is refused with
+`403 quota_exceeded` and stores nothing. The cap is checked only on the genesis of a
+new vault, never on a rekey, a recovery enrollment or any other request, and it
+counts the vaults whose genesis the Worker accepted after the cap was introduced;
+an account that already owned more keeps every one of them. There is no vault
+deletion, so a created vault holds its place for its life. If the Worker cannot
+consult the account's count, the genesis is refused (`503`), never admitted. The
+cap is set per deployment (default 3); `/v1/meta` publishes the value in force as
+`limits.vaults_per_account`, and a client reads it there rather than assuming the
+default.
 
 The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
 carries `error.required_scope`, the public scope name the tool needs (one of the PRM
@@ -2543,6 +2634,31 @@ under an earlier revision does not verify and is reset rather than migrated.
   as `bad_request` (fail closed) and never shows or answers it. Vectors: `approval.json`
   cases `exec`, `exec_windows`, the `allow_once_exec` decision and the `exec_*` invalid
   cases. Each `decisions` entry names the case it answers in `request_case`.
+- **2026-12 (issue #14):** machine audit appends and attested appenders, additive: a
+  `machine` device may append audit entries (current epoch, no checkpoint, at most
+  `machine_audit_entries_per_device`, §7, §9 item 4, §10), and a machine client never
+  lets a refused append block the read it records (§7); `GET …/audit` returns the
+  server-attested appending `device_id` with each entry (`null` for entries appended
+  before); the `secret_read` event type and the read event types; and the attestation
+  checks `auditAttestationFlags` with `audit.json` `attestation` vectors (§7.1). The
+  `every_event_type` chain gains a `secret_read` entry. A client that ignores the new
+  `device_id` field reads the same entries as before; readers released before treat
+  `secret_read` as an unknown type, which they accept on its envelope.
+- **2026-12 (issue #61):** credential headers renamed so platform log tail redacts their
+  values: `AKV-Proof` is now `AKV-Auth-Proof` (§9 item 2, §3.5, §9.7) and
+  `AKV-Webhook-Signature` is now `AKV-Webhook-Auth-Signature` (§9 item 3);
+  `AKV-Webhook-Timestamp` is unchanged. The server accepts the earlier names during a
+  transition (new name first; both with different values is `400 bad_request`).
+  `/v1/meta` `auth.proof_header` stays `AKV-Proof` until the earlier names are removed
+  ([#267](https://github.com/bestagentkits/ak-vault/issues/267)), because released
+  clients accept only that value. Proof and HMAC inputs do not
+  include header names, so no body, signature or vector changes.
+- **2026-12 (issue #25):** per-account vault cap, additive: a genesis past
+  `vaults_per_account` (§10) is refused with `403 quota_exceeded`; no other request
+  changes. The cap is set per deployment (default 3) and `/v1/meta` publishes the
+  value in force. §10 now states that a second recovery `device_add` into a vault holding
+  `devices_per_vault` + 1 devices is refused until the lost device is removed. No wire
+  body or vector changes.
 - **2026-12 (issue #271):** approval subject text, narrowing: `secret`, `project`,
   `purpose` and `reason` refuse the §5.1 forbidden code points, as `exec.path` already
   does (§3.13). A subject sealed before this rule that holds one (a `reason` with a

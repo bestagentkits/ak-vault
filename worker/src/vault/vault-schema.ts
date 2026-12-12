@@ -34,7 +34,10 @@ export const VAULT_SCHEMA = `
   CREATE TABLE IF NOT EXISTS checkpoints (
     author TEXT PRIMARY KEY, membership_seq INTEGER NOT NULL, log_seq INTEGER NOT NULL, checkpoint_json TEXT NOT NULL
   );
-  CREATE TABLE IF NOT EXISTS audit_entries (seq INTEGER PRIMARY KEY, hash TEXT NOT NULL, nonce TEXT NOT NULL UNIQUE, entry_json TEXT NOT NULL);
+  -- device_id: the device that appended the entry, from the authenticated request (server-attested,
+  -- spec §7); NULL for entries appended before the column existed. Its index is created in
+  -- applyVaultSchema, after the column is added to a table that predates it.
+  CREATE TABLE IF NOT EXISTS audit_entries (seq INTEGER PRIMARY KEY, hash TEXT NOT NULL, nonce TEXT NOT NULL UNIQUE, entry_json TEXT NOT NULL, device_id TEXT);
   CREATE TABLE IF NOT EXISTS audit_checkpoints (author TEXT PRIMARY KEY, seq INTEGER NOT NULL, checkpoint_json TEXT NOT NULL);
   CREATE TABLE IF NOT EXISTS recovery_blob (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, bundle TEXT NOT NULL);
   -- key_hash = sha256(device_id || "\\n" || Idempotency-Key); the raw key is never stored.
@@ -106,10 +109,10 @@ export const VAULT_SCHEMA = `
 const LEGACY_SEALED_IAT_MARGIN_S = MCP_MAX_LIFETIME_SECONDS + 2 * LIMITS.clock_skew_seconds;
 
 /**
- * Apply the idempotent schema, then add the sealed_ops grant columns and the write_requests input
- * columns to tables created before they existed (CREATE TABLE IF NOT EXISTS leaves such a table
- * unchanged), and backfill every
- * pending row stored without them. The backfill runs on every start, not only when a column is
+ * Apply the idempotent schema, then add the sealed_ops grant columns, the write_requests input
+ * columns and the audit_entries attested device column to tables created before they existed
+ * (CREATE TABLE IF NOT EXISTS leaves such a table unchanged), and backfill every pending row
+ * stored without them. The backfill runs on every start, not only when a column is
  * added: a row written by an earlier revision after the columns existed (a rollback, then a roll
  * forward) must not stay uncancellable.
  */
@@ -123,6 +126,10 @@ export function applyVaultSchema(sql: SqlStorage): void {
   if (!requestColumns.includes('flow')) sql.exec("ALTER TABLE write_requests ADD COLUMN flow TEXT NOT NULL DEFAULT 'dashboard'");
   if (!requestColumns.includes('device_id')) sql.exec('ALTER TABLE write_requests ADD COLUMN device_id TEXT');
   if (!requestColumns.includes('input_pub')) sql.exec('ALTER TABLE write_requests ADD COLUMN input_pub TEXT');
+  // Entries appended before attestation keep NULL: no backfill, the appender was not recorded.
+  const auditColumns = sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('audit_entries')").toArray().map((c) => c.name);
+  if (!auditColumns.includes('device_id')) sql.exec('ALTER TABLE audit_entries ADD COLUMN device_id TEXT');
+  sql.exec('CREATE INDEX IF NOT EXISTS audit_entries_device ON audit_entries (device_id)');
   // The grant is inside the stored wire; the token iat is bounded from below by queue time.
   sql.exec(
     "UPDATE sealed_ops SET grant_id = COALESCE(grant_id, json_extract(wire, '$.origin.grant_id')), token_iat = COALESCE(token_iat, created_at / 1000 - ?) WHERE wire IS NOT NULL AND (grant_id IS NULL OR token_iat IS NULL)",

@@ -26,6 +26,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Lease request subject (env var names, secret references, purpose) | Sealed by the sandbox to the epoch's `seal_pub` under its own context ([spec §3.14](../protocol/v1/spec.md#314-sandbox-secret-leases)); the Worker never sees it in plaintext |
 | Lease grant values | Sealed by the approving device to the sandbox's one-time lease key; deleted from the server when fetched, revoked or expired |
 | Audit of drained sealed operations and dropped profile fields (`sealed_applied`, `sealed_refused`, `profile_invalid`, `profile_provenance_invalid`) and of dashboard rotation state changes (`rotation_*`: type, item ID, author device, time) | Encrypted audit stream |
+| Audit of secret reads (`secret_read`: item ID and revision, author device, time; never the name, value or purpose), written by human and `machine` devices | Encrypted audit stream |
 | Audit of member changes (`member_add`, `role_set`, `member_remove`: the member account, its roles and its device IDs, as the membership log already names them) and of remote MCP calls (`mcp_call`: client ID, relay tool and outcome code, never arguments or results); field sets in [spec §7.1](../protocol/v1/spec.md#71-event-plaintext) | Encrypted audit stream |
 
 ## Visible operational metadata (unavoidable)
@@ -39,6 +40,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Membership log in clear (signed): accounts, device IDs, device public keys, roles, device kind, `needs_rotate` item IDs, `device_remove.reason`, recovery signing public keys, removal and `role_set` `log_fence` positions and `log_head` values, `wraps_digest` values; the state derived from it and its resume facts (recovery author IDs, whether a fenced `role_set` exists), cached beside it | Enforcing membership and roles; the recovery identity may read it; verifying an append without replaying the log |
 | Wrap headers: recipient device ID, ephemeral public key, Argon2id salt and `t`/`m`/`p`; which membership event each device wrap set belongs to (kept after its recipients are removed) | Delivering the right wrap to each device and serving each signed set whole |
 | Checkpoint fields (sequences, digests, author, timestamp) | Relayed to devices for anti-rollback |
+| Attested appender of each audit entry: the `device_id` of the device whose authenticated request appended it ([spec §7](../protocol/v1/spec.md#7-encrypted-audit-stream)), and the count of entries per `machine` device | Returned with the entry so readers can flag an entry that names another device or a machine's non-read event; enforcing `machine_audit_entries_per_device` |
 | Timestamps and ciphertext sizes | Inherent to storage; sizes leak approximate value length |
 | Token claims: `sub`, `sid`, `did`, `scope`, `jti`, `session_kind` (`email_otp`, `api_key_device`, `machine`, `browser`) | Authentication, authorization and revocation; `browser` restricts the dashboard device |
 | MCP token claims: `sub`, `client_id`, `grant_id` (= `sid`), `scope`, `jti` | Authorizing and revoking an MCP grant |
@@ -149,15 +151,22 @@ vault. IndexedDB is readable by script running in the page, which is why the
   Cloudflare redacts a header only when its name contains `auth`, `key`, `secret`,
   `token` or `jwt` (or is a cookie), and long ID-like URL segments heuristically
   ([tail events](https://developers.cloudflare.com/workers/runtime-apis/handlers/tail/)),
-  so `Authorization`, `Idempotency-Key` and `AKV-Device-Key` are hidden but `AKV-Proof` and `AKV-Webhook-Signature` are shown
+  so `Authorization`, `Idempotency-Key`, `AKV-Device-Key` and the renamed proof and
+  webhook signature headers (`AKV-Auth-Proof`, `AKV-Webhook-Auth-Signature`, spec §9
+  items 2-3) are hidden. A client that still sends the earlier names `AKV-Proof` or
+  `AKV-Webhook-Signature`, which the Worker accepts during the transition, has those
+  values shown
   ([#61](https://github.com/bestagentkits/ak-vault/issues/61);
   [platform log scan](./red-team-evidence.md#platform-log-scan)). `wrangler tail`
   is a live view for account members with tail access and stores nothing. A Tail
   Worker, which this project does not configure, could store what it receives and
   can read headers unredacted.
-- **Exception to the rule above (owner waiver, 2026-10-16):** proofs (`AKV-Proof`)
-  and revocation webhook signatures (`AKV-Webhook-Signature`) are visible in the live
-  tail to account operators with Workers Tail permission. This is accepted as
+- **Exception to the rule above (owner waiver, 2026-10-16):** proofs and revocation
+  webhook signatures sent under the earlier header names (`AKV-Proof`,
+  `AKV-Webhook-Signature`) are visible in the live tail to account operators with
+  Workers Tail permission, until those clients move to the new names and the Worker
+  stops accepting the old ones
+  ([#267](https://github.com/bestagentkits/ak-vault/issues/267)). This is accepted as
   account-operator access because each proof is single-use (`jti`) and bound to the
   token hash, method, URL and body within a ±60 s window, and each webhook signature
   covers one timestamped body with a single-use `event_id`

@@ -42,6 +42,7 @@ import { ApiError, errorResult } from '../http/errors.js';
 import { logRelayEvent } from '../http/operational-logger.js';
 import { resultResponse } from '../http/responses.js';
 import { REMOTE_ACCESS_LIMITS } from '../limits.js';
+import { OWNED_VAULTS_SCHEMA, reserveOwnedVault } from '../vault/account-vault-cap.js';
 import type { RateDecision, RelayAuditEntry, RelayCall, RelayOutcome } from './relay-rpc.js';
 import {
   CLOSE,
@@ -114,6 +115,7 @@ export class AccountRelay extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS client_rate (bucket TEXT PRIMARY KEY, window INTEGER NOT NULL, count INTEGER NOT NULL);
     `);
     ensureAuditSchema(ctx.storage);
+    this.sql.exec(OWNED_VAULTS_SCHEMA);
     this.pruneAuditIfOverCap();
   }
 
@@ -275,6 +277,20 @@ export class AccountRelay extends DurableObject<Env> {
   }
 
   // ---------------------------------------------------------------- RPC
+
+  /**
+   * Per-account vault cap (spec §10): admit the genesis of `vaultId` when it is
+   * already registered or the account holds fewer than `cap` vaults. Called only by
+   * the vault object of `vaultId`, on genesis; see `account-vault-cap.ts`.
+   */
+  async reserveVault(vaultId: string, cap: number, nowMs: number = Date.now()): Promise<boolean> {
+    return this.ctx.storage.transactionSync(() => reserveOwnedVault(this.sql, vaultId, cap, nowMs));
+  }
+
+  /** Give back the slot of a genesis that stored nothing. */
+  async releaseVault(vaultId: string): Promise<void> {
+    this.sql.exec('DELETE FROM owned_vaults WHERE vault_id = ?', vaultId);
+  }
 
   /** Vault IDs announced by the account's online devices, sorted. */
   async knownVaults(): Promise<string[]> {

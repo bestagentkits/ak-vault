@@ -16,6 +16,7 @@ import { bearerToken, verifyToken, type VerifiedClaims } from '../auth/jwt-verif
 import { inputRequestsEnabled, leasesEnabled, remoteAccessEnabled, type Env } from '../env.js';
 import { ApiError, type ApiResult } from '../http/errors.js';
 import { readBodyCapped } from '../http/read-body-capped.js';
+import { PROOF_HEADER, proofHeader } from '../http/renamed-header.js';
 import { LIMITS } from '../limits.js';
 import { relayStub } from '../relay/relay-rpc.js';
 import { RELAY_OPEN_HEADER, deviceKeyMatches, encodeRelayOpen, relaySessionRefusal } from '../relay/relay-session.js';
@@ -94,7 +95,7 @@ export async function handleApi(request: Request, env: Env, info: RouteInfo): Pr
     query: Object.fromEntries(url.searchParams),
     queryList: [...url.searchParams],
     token,
-    proof: request.headers.get('AKV-Proof') ?? '',
+    proof: proofHeader(request.headers) ?? '',
     idempotencyKey,
     deviceKey: request.headers.get('AKV-Device-Key'),
     body,
@@ -144,8 +145,8 @@ export async function handleRelayUpgrade(request: Request, env: Env, info: Route
   await assertDeviceNotRevoked(env, claims);
   const signPub = request.headers.get('AKV-Device-Key');
   if (!deviceKeyMatches(signPub, claims.did)) throw new ApiError('unauthorized', { message: 'AKV-Device-Key does not match the token device' });
-  const proof = request.headers.get('AKV-Proof');
-  if (!proof) throw new ApiError('unauthorized', { message: 'AKV-Proof is required' });
+  const proof = proofHeader(request.headers);
+  if (!proof) throw new ApiError('unauthorized', { message: `${PROOF_HEADER} is required` });
 
   const forwarded = new Request(request.url, {
     method: 'GET',

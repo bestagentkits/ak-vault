@@ -6,9 +6,10 @@
  */
 import { randomBytes, randomId } from '@ak-vault/protocol';
 import { env } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
+import { runDurableObjectAlarm } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { LIMITS } from '../src/limits.js';
+import { IDLE_FLUSH_MS } from '../src/vault/request-replay-state.js';
 import { createDevice, type CallOptions, type TestDevice } from './helpers/api-client.js';
 import { putTestBundle, sealTestBundle } from './helpers/recovery-bundle.js';
 import { rateCounters, setRateCounter } from './helpers/replay-state.js';
@@ -18,13 +19,23 @@ const BUDGET = LIMITS.recovery_identity_requests_per_window;
 const stubFor = (vaultId: string) => env.VAULT.get(env.VAULT.idFromName(vaultId));
 const keyHeader = (device: TestDevice): CallOptions => ({ headers: { 'AKV-Device-Key': device.keys.record.sign_pub } });
 
-/** Freeze the clock 10 s into a window so a burst cannot straddle a boundary. */
+/**
+ * Freeze the clock 10 s into a window so a burst cannot straddle a boundary. The window is
+ * one that has not started yet: a vault object arms its idle flush alarm from this clock,
+ * and workerd fires alarms by the real one. Frozen behind real time by more than
+ * `IDLE_FLUSH_MS`, the alarm would come due at once and re-arm itself for as long as the
+ * clock stays frozen, then make its last run while the file is torn down.
+ */
 function freezeIntoWindow(): void {
-  vi.useFakeTimers({ toFake: ['Date'], now: Math.floor(Date.now() / 60_000) * 60_000 + 10_000 });
+  vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 + 10_000 });
 }
+
+/** Vaults created by the running test; their idle flush alarms are drained after it. */
+const vaults: string[] = [];
 
 async function vaultWithBundle(): Promise<VaultFixture> {
   const fx = await VaultFixture.create();
+  vaults.push(fx.vaultId);
   const put = await putTestBundle(fx, fx.owner, sealTestBundle(fx, 1));
   if (put.status !== 200) throw new Error(`bundle upload failed: ${put.status}`);
   return fx;
@@ -39,8 +50,16 @@ function freshRead(fx: VaultFixture, i: number, opts: CallOptions = {}) {
 const accountRows = async (fx: VaultFixture) =>
   (await rateCounters(fx.vaultId, 'recovery_identity')).map((c) => ({ account: c.subject, count: c.count }));
 
-afterEach(() => {
-  vi.useRealTimers();
+afterEach(async () => {
+  // Run each vault's idle flush alarm now, past its due time, so it saves the session and
+  // none is left to fire later: an alarm still running when Vitest closes the file's RPC
+  // is an uncaught exception, and the runtime-log guard fails the run on it.
+  try {
+    vi.setSystemTime(Date.now() + IDLE_FLUSH_MS);
+    for (const vaultId of vaults.splice(0)) await runDurableObjectAlarm(stubFor(vaultId));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('recovery-identity rate limit per account', () => {
