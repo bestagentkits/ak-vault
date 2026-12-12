@@ -8,6 +8,8 @@
  *   `Mcp-Session-Id` is ever issued, so every request stands alone. A request
  *   without the header is read as this revision (its own fallback rule).
  */
+import { utf8Decode } from '@ak-vault/protocol';
+
 export const MODERN_VERSION = '2026-07-28';
 export const LEGACY_VERSION = '2025-11-25';
 export const SUPPORTED_VERSIONS = [MODERN_VERSION, LEGACY_VERSION] as const;
@@ -33,4 +35,16 @@ export function resolveVersion(header: string | null): VersionResolution {
 
 export function isModern(version: ProtocolVersion): boolean {
   return version === MODERN_VERSION;
+}
+
+/** Decode an `Mcp-Name` value, including the `=?base64?…?=` sentinel form; null when malformed. */
+export function decodeHeaderValue(value: string): string | null {
+  const match = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(value);
+  if (!match) return /^[\x20-\x7e\t]*$/.test(value) ? value : null;
+  try {
+    const binary = atob(match[1]!);
+    return utf8Decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
+  } catch {
+    return null;
+  }
 }

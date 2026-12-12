@@ -70,19 +70,49 @@ function signedOut(c: AppController, notice: Notice | null): HTMLElement[] {
   ];
 }
 
+/** Which code form this enrollment uses, always on screen. */
+function joinFormEl(form: 'akj2' | 'akj1'): HTMLElement {
+  return form === 'akj2'
+    ? h('p', { class: 'muted', 'data-testid': 'join-form' }, [h('span', { class: 'badge badge-rot-ok' }, ['Committed codes']), ' akj2- / ako2- / akr2-'])
+    : h('p', { class: 'muted', 'data-testid': 'join-form' }, [h('span', { class: 'badge badge-conflict' }, ['Older codes for an older ak CLI']), ' akj1- / ako1-']);
+}
+
+/** The fallback warning: the uncommitted six digits can be ground by whoever alters the codes. */
+function legacyWarning(): HTMLElement {
+  return h('p', { class: 'warn', 'data-testid': 'legacy-warning' }, [
+    'These older codes are weaker: someone who can change the codes on their way between your devices can make the six digits match. ',
+    'Copy them only between screens you control, never through chat, email or another service, and switch back once your ak CLI accepts akj2- codes.',
+  ]);
+}
+
 function joinScreen(c: AppController, s: Extract<Screen, { kind: 'join' }>): HTMLElement[] {
+  if (s.joinCode === null) {
+    return [
+      header(c, s.deviceId),
+      h('main', {}, [
+        noticeEl(s.notice),
+        h('h2', {}, ['Enrollment stopped']),
+        joinFormEl(s.form),
+        h('p', {}, ['No new join code is shown until you resume. Resuming starts a new join code; the codes you already copied stop working.']),
+        h('button', { type: 'button', 'data-testid': 'resume-enroll' }, ['Resume enrollment'], { click: () => void c.resumeEnrollment() }),
+      ]),
+    ];
+  }
+  const committed = s.form === 'akj2';
   const offer = h('textarea', { id: 'offer', name: 'offer', rows: '4', spellcheck: 'false', autocomplete: 'off', autocapitalize: 'off', required: true, 'data-testid': 'offer-input' }) as HTMLTextAreaElement;
   return [
     header(c, s.deviceId),
     h('main', {}, [
       noticeEl(s.notice),
       h('h2', {}, ['Add this browser to your vault']),
+      joinFormEl(s.form),
+      committed ? null : legacyWarning(),
       h('ol', {}, [
         h('li', {}, ['On a device that already owns the vault, run ', h('code', {}, ['ak secrets devices approve <join code>']), ' with this join code:']),
       ]),
       h('pre', { class: 'code', 'data-testid': 'join-code' }, [s.joinCode]),
       h('form', {}, [
-        h('label', { for: 'offer' }, ['Paste the offer code it prints:']),
+        h('label', { for: 'offer' }, [committed ? 'Paste the offer code it prints (ako2-…):' : 'Paste the offer code it prints (ako1-…):']),
         offer,
         h('button', { type: 'submit' }, ['Continue']),
       ], {
@@ -91,6 +121,14 @@ function joinScreen(c: AppController, s: Extract<Screen, { kind: 'join' }>): HTM
           void c.submitOffer(offer.value);
         },
       }),
+      committed
+        ? h('p', { class: 'muted' }, [
+          'If your ak CLI does not accept akj2- codes yet, ',
+          h('button', { type: 'button', class: 'secondary', 'data-testid': 'use-legacy-join' }, ['use an older akj1- code'], { click: () => void c.useJoinForm('akj1') }),
+        ])
+        : h('p', { class: 'muted' }, [
+          h('button', { type: 'button', class: 'secondary', 'data-testid': 'use-committed-join' }, ['Use committed akj2- codes instead'], { click: () => void c.useJoinForm('akj2') }),
+        ]),
     ]),
   ];
 }
@@ -101,12 +139,20 @@ function approveScreen(c: AppController, s: Extract<Screen, { kind: 'approve' }>
     header(c, s.deviceId),
     h('main', {}, [
       noticeEl(s.notice),
+      joinFormEl(s.form),
+      s.reveal
+        ? h('div', {}, [
+          h('h2', {}, ['Give the owner device this reveal code']),
+          h('p', {}, ['Paste it where the owner device asks for the reveal code. It shows its verification code only after that.']),
+          h('pre', { class: 'code', 'data-testid': 'reveal-code' }, [s.reveal]),
+        ])
+        : null,
       h('h2', {}, ['Compare this code']),
       h('p', {}, ['Approve on the owner device only if it shows exactly this code. If it differs, do not approve.']),
       h('p', { class: 'sas', 'aria-label': `Verification code ${s.sas.split('').join(' ')}`, 'data-testid': 'sas' }, [digits]),
       h('div', { class: 'row' }, [
         h('button', { type: 'button', 'data-testid': 'check-approval' }, ['I approved it, continue'], { click: () => void c.checkApproval() }),
-        h('button', { type: 'button', class: 'secondary' }, ['Start over'], { click: () => void c.restartEnrollment() }),
+        h('button', { type: 'button', class: 'secondary', 'data-testid': 'restart-enroll' }, ['Start over'], { click: () => void c.restartEnrollment() }),
       ]),
     ]),
   ];

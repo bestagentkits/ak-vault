@@ -6,9 +6,12 @@
  */
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
-import { b64encode, randomBytes, randomId, verifyChangeLog, type SignedRecord } from '@ak-vault/protocol';
+import { b64encode, parseRecord, randomBytes, randomId, recordDigest, verifyChangeLog, type SignedRecord } from '@ak-vault/protocol';
 import { describe, expect, it } from 'vitest';
+import removalFenceVectors from '../../protocol/v1/vectors/removal-fence.json';
+import { appendLogHead } from '../src/vault/change-log-heads.js';
 import { VaultDurableObject } from '../src/vault/vault-durable-object.js';
+import { applyVaultSchema } from '../src/vault/vault-schema.js';
 import type { TestDevice } from './helpers/api-client.js';
 import { signerOf, VaultFixture, type ChangeFeedEntry } from './helpers/vault-fixture.js';
 
@@ -75,10 +78,40 @@ describe('change-log heads', () => {
       fx.append(fx.buildEvent('device_remove', { device_id: laptop.keys.record.device_id, reason: 'lost', log_fence: 1, log_head }, signerOf(fx.owner)));
     const wrongHead = await remove(b64encode(randomBytes(32)));
     expect(wrongHead.status).toBe(400);
-    expect(wrongHead.json.error.code).toBe('bad_request');
-    expect((await remove('')).json.error.code).toBe('bad_request');
+    expect(wrongHead.json.error).toEqual({ code: 'bad_request', message: 'log_head does not match the change log', reason: 'log_head_mismatch' });
+    // An empty head at a fence above 0 is malformed: chain verification refuses it before the fence check.
+    // `toEqual` (not `toMatchObject`) on purpose: it asserts this refusal carries no `reason`.
+    expect((await remove('')).json.error).toEqual({ code: 'bad_request', message: expect.any(String) });
     expect((await fx.get(fx.owner, '/membership')).json.membership.seq).toBe(1);
     expect((await remove((await fx.verifiedLogHeads())[1]!)).status).toBe(201);
+  });
+});
+
+describe('stable reasons on fence refusals', () => {
+  it('a fence ahead of the log is log_fence_ahead, a stale fence carries no reason', async () => {
+    const fx = await VaultFixture.create();
+    const laptop = await fx.addDevice();
+    expect((await fx.write(laptop, randomId(), 0, v('one'))).status).toBe(200);
+    const ahead = await fx.removeDevice(laptop, 2);
+    expect(ahead.status).toBe(400);
+    expect(ahead.json.error).toEqual({ code: 'bad_request', message: 'log_fence is ahead of the change log', reason: 'log_fence_ahead' });
+    expect((await fx.write(fx.owner, randomId(), 0, v('two'))).status).toBe(200);
+    const stale = await fx.removeDevice(laptop, 1);
+    expect(stale.status).toBe(409);
+    expect(stale.json.error).toEqual({ code: 'conflict', message: 'log_fence is behind the change log head' });
+    expect((await fx.get(fx.owner, '/membership')).json.membership.seq).toBe(1);
+  });
+});
+
+describe('the Worker head chain against the protocol vectors', () => {
+  it('stores the heads removal-fence.json pins for each change log', async () => {
+    for (const [chain, log] of Object.entries(removalFenceVectors.change_logs)) {
+      const heads = await runInDurableObject(stubFor(`vector-heads-${chain}-${randomId()}`), (_instance: unknown, state: DurableObjectState) => {
+        applyVaultSchema(state.storage.sql);
+        return log.entries.map((e) => appendLogHead(state.storage.sql, e.log_seq, e.conflict_id, recordDigest(parseRecord(e.record))));
+      });
+      expect(heads, chain).toEqual(log.heads.slice(1));
+    }
   });
 });
 

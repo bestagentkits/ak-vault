@@ -175,8 +175,9 @@ vault. IndexedDB is readable by script running in the page, which is why the
 **Errors**
 
 - Responses use the stable `{"error":{"code","message"}}` shape
-  ([spec §10](../protocol/v1/spec.md#10-errors-and-limits)); messages never echo
-  bodies, tokens, names or item IDs beyond the path.
+  ([spec §10](../protocol/v1/spec.md#10-errors-and-limits)), plus stable scalar extras
+  such as `error.reason`, never request data; messages never echo bodies, tokens,
+  names or item IDs beyond the path.
 - Internal exceptions are mapped to a code before leaving the Worker; stack traces
   are not returned.
 

@@ -15,7 +15,6 @@
  * are `application/json`; no CORS headers, so browsers cannot read them
  * cross-origin.
  */
-import { utf8Decode } from '@ak-vault/protocol';
 import type { McpClaims } from '../auth/jwt-verify.js';
 import type { Env } from '../env.js';
 import { ApiError, errorResult } from '../http/errors.js';
@@ -34,6 +33,7 @@ import {
   META_SERVER_INFO,
   PROTOCOL_VERSION_HEADER,
   SUPPORTED_VERSIONS,
+  decodeHeaderValue,
   isModern,
   resolveVersion,
   type ProtocolVersion,
@@ -89,18 +89,6 @@ function acceptRanges(header: string | null): string[] {
 
 function acceptsJson(ranges: string[]): boolean {
   return ranges.some((r) => r === 'application/json' || r === 'application/*' || r === '*/*');
-}
-
-/** Decode an `Mcp-Name` value, including the `=?base64?…?=` sentinel form; null when malformed. */
-function decodeHeaderValue(value: string): string | null {
-  const match = /^=\?base64\?([A-Za-z0-9+/]*={0,2})\?=$/.exec(value);
-  if (!match) return /^[\x20-\x7e\t]*$/.test(value) ? value : null;
-  try {
-    const binary = atob(match[1]!);
-    return utf8Decode(Uint8Array.from(binary, (c) => c.charCodeAt(0)));
-  } catch {
-    return null;
-  }
 }
 
 function isObject(value: unknown): value is Record<string, unknown> {

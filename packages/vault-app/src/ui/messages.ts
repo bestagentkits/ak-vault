@@ -17,6 +17,8 @@ const TEXT: Record<AppErrorCode | Notice['code'] | InputNoticeCode, string> = {
   enroll_wrong_device: 'That offer code answers a different join code. Approve the join code shown on this page.',
   enroll_not_approved: 'The owner device has not approved this browser yet. Confirm the code on the owner device, then check again.',
   enroll_sas_mismatch: 'The approval on the vault does not match the code shown here, so it was refused. Start the enrollment again.',
+  enroll_form_mismatch: 'That offer code does not answer the kind of join code shown here. A committed join code (akj2-) accepts only an ako2- offer, and an older join code (akj1-) only an ako1- offer. Give the owner device the join code on this page.',
+  enroll_attempts_exhausted: 'Enrollment stopped after three attempts that did not end in an approval of this browser. Someone may be changing the codes between your devices. Copy codes only between screens you control, then resume when you are ready.',
   vault_verification_failed: 'The vault data did not verify. Nothing was shown or changed. Try again later or check the vault from an owner device.',
   rollback: 'The server returned an older or different vault history than this browser already verified. Nothing was shown or changed.',
   fork: 'Two verified views of this vault reached the same position with different contents, so the server showed this browser two histories. Nothing was shown or changed. Check the vault from an owner device and report it.',
