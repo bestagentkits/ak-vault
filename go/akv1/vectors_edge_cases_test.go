@@ -4,6 +4,9 @@ import (
 	"crypto/ed25519"
 	"path/filepath"
 	"testing"
+	"unicode"
+
+	"golang.org/x/text/unicode/norm"
 )
 
 func checkEdgeCases(t *testing.T, f *rec, n *counter) {
@@ -59,6 +62,52 @@ func checkEdgeCases(t *testing.T, f *rec, n *counter) {
 		expectCode(t, c, VerifyObject(c.str("context"), c.raw("object"), c.str("public_key")))
 		c.done()
 		n.add(1)
+	}
+	pw := f.obj("password_unicode")
+	eqStr(t, pw.path+".unicode_version", PasswordUnicodeVersion, pw.str("unicode_version"))
+	if got, want := Unicode15AssignedCount(), pw.i64("assigned_code_points"); got != want {
+		t.Errorf("%s: %d assigned code points, want %d", pw.path, got, want)
+	}
+	for _, c := range pw.recs("valid") {
+		if err := CheckPortablePassword(c.str("password"), "password"); err != nil {
+			t.Errorf("%s: %v", c.path, err)
+		}
+		eqStr(t, c.path+" nfc", norm.NFC.String(c.str("password")), c.str("password_nfc"))
+		c.done()
+		n.add(1)
+	}
+	for _, c := range pw.recs("invalid") {
+		expectCode(t, c, CheckPortablePassword(c.str("password"), "password"))
+		_, err := WrapWithPassword(WrapWithPasswordArgs{VK: make([]byte, 32), VaultID: "AAAAAAAAAAAAAAAAAAAAAA", KeyEpoch: 1, Password: c.str("password")})
+		expectCode(t, c, err)
+		c.done()
+		n.add(1)
+	}
+	eq := pw.obj("equivalent")
+	params := ArgonParams{T: eq.i64("t"), M: eq.i64("m"), P: eq.i64("p")}
+	for _, k := range []string{"password_nfd", "password_nfc"} {
+		kek := mustOK(DerivePasswordKEK(eq.str(k), eq.b64("salt"), params))(t, eq.path+"."+k)
+		eqStr(t, eq.path+"."+k+" kek", B64Encode(kek), eq.str("kek"))
+	}
+	eq.done()
+	pw.done()
+	n.add(1)
+}
+
+// TestUnicode15TableMatchesStdlib cross-checks the generated table against the
+// standard library's category tables when they are Unicode 15.0.0.
+func TestUnicode15TableMatchesStdlib(t *testing.T) {
+	if unicode.Version != PasswordUnicodeVersion {
+		t.Skipf("standard library tables are Unicode %s", unicode.Version)
+	}
+	for r := rune(0); r <= unicode.MaxRune; r++ {
+		std := unicode.In(r, unicode.L, unicode.M, unicode.N, unicode.P, unicode.S, unicode.Z, unicode.C)
+		if std != IsAssignedUnicode15(r) {
+			t.Fatalf("U+%04X: stdlib assigned %v, table %v", r, std, !std)
+		}
+	}
+	if !normalizesUnicode15() {
+		t.Error("linked NFC tables predate Unicode 15.0")
 	}
 }
 

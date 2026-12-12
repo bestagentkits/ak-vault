@@ -77,6 +77,9 @@ func SealRecoveryBundle(a SealRecoveryBundleArgs) (RecoveryBundle, error) {
 	if err := ValidateArgonParams(params); err != nil {
 		return RecoveryBundle{}, err
 	}
+	if err := CheckPortablePassword(a.Password, "password"); err != nil {
+		return RecoveryBundle{}, err
+	}
 	vk := make(map[string]any, len(a.VK))
 	for epoch, key := range a.VK {
 		vk[strconv.FormatInt(epoch, 10)] = B64Encode(key)

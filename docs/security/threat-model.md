@@ -106,7 +106,7 @@ directories themselves are the authority for exact file names.
 
 | # | Threat | Actor | Mitigation | Test evidence |
 |---|---|---|---|---|
-| S1 | Forged record or membership event | Server | Ed25519 signatures with domain-separated contexts ([spec §2, §4, §5](../protocol/v1/spec.md#4-membership-log-owner-signed-hash-chained)) | Vectors: invalid signature, wrong context |
+| S1 | Forged record or membership event | Server | Ed25519 signatures with domain-separated contexts ([spec §2, §4, §5](../protocol/v1/spec.md#4-membership-log-owner-signed-hash-chained)), verified strictly and identically in every implementation: canonical encodings, no small-order public key or `R`, cofactorless equation ([spec §11](../protocol/v1/spec.md#11-clarifications-fixed-by-the-reference-implementation-normative)) | Vectors: invalid signature, wrong context; `edge-cases.json` `ed25519_invalid` (including `small_order_r_*`) |
 | S2 | Injected recipient / added device | Server, member | Owner-signed hash-chained membership; every wrap belongs to the set an owner-signed event commits to with `wraps_digest`; no separate wrap upload ([spec §3.3, §4](../protocol/v1/spec.md#33-device-key-wrap-x25519-xc20p)) | Vectors: injected recipient, non-owner author, `device-add-wraps.json`; `worker/test/` injected-recipient rejection, digest mismatch; `authorization.test.ts` "wraps are accepted only inside a signed event" (`POST /wraps` → 404) |
 | S6 | Key substitution for a joining device: the server swaps the vault key wrapped to a new device for one it knows, then reads what the device writes | Server | The joiner verifies the wrap set against the signed `wraps_digest` before unwrapping (`verifyDeviceWraps`); the full set is served per event to members, including wraps of devices removed since | Vectors: `device-add-wraps.json` injected key, dropped wrap, missing current epoch; `worker/test/signed-wrap-sets.test.ts` |
 | S7 | A removed device, colluding with the server, appends records after its removal, or places them at or below the fence in place of honest records | Server + removed device | Every removal signs `log_fence` and `log_head`, the change-log head chain at the fence computed by the remover; contiguous change-log positions; `verifyLoggedRecord` refuses a record by a removed author above the fence; `verifyChangeLog` refuses a prefix whose head differs from a signed fence (substituted, dropped or reordered records, or a changed `conflict_id`), a resume past a fence without the head the client kept there, and a log behind a fence; clients derive kind, revision and resolution from their own replay, never from served feed fields; the Worker refuses records by non-current authors, stale or future fences and a `log_head` that does not match the stored log ([spec §5](../protocol/v1/spec.md#5-records-revisions-conflicts-and-tombstones)) | Vectors: `removal-fence.json` (records and log replay, including substitution at and below the fence); `worker/test/removal-fence-and-recovery-rotation.test.ts` stale/ahead fence, relayed write by a removed author; `worker/test/removal-fence-binds-log.test.ts` signed head, wrong head refused, substitution detected by a device enrolled after the removal, head backfill |
@@ -199,6 +199,12 @@ These are accepted and must be stated wherever the guarantees are described:
   between their own devices, and no flow may relay them through the Worker or another
   service; a relayed flow needs the committed codes on both sides
   ([spec §3.8](../protocol/v1/spec.md#38-enrollment-codes)).
+- **Passwords sealed before the Unicode pin.** Sealing refuses a password or backup
+  passphrase with a code point unassigned in Unicode 15.0, so a new wrap opens on every
+  client. Opening is not checked: a wrap sealed earlier with such a code point (for
+  example a Unicode 16.0 emoji) opens only on clients whose NFC tables agree with the
+  sealing client's, until it is re-wrapped with a portable password
+  ([spec §11](../protocol/v1/spec.md#11-clarifications-fixed-by-the-reference-implementation-normative)).
 - Recovery kit email backup (ADR 0005): the file is only as strong as the backup
   passphrase, since anyone who obtains the file can guess it offline. A mailbox
   holder can also sign in by email OTP, so a weak passphrase turns the mailbox into

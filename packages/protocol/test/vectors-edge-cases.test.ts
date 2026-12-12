@@ -1,6 +1,22 @@
 /** Reproduce edge-cases.json: ASCII-only recovery keys, X25519 key lengths, strict Ed25519. */
 import { describe, expect, it } from 'vitest';
-import { b64decode, b64encode, decodeRecoveryKey, kxKeyPairFromSecret, unwrapFromDevice, verifyObject, wrapToDevice, x25519Shared } from '../src/index.js';
+import {
+  PASSWORD_UNICODE_VERSION,
+  UNICODE15_ASSIGNED_COUNT,
+  b64decode,
+  b64encode,
+  checkPortablePassword,
+  decodeRecoveryKey,
+  derivePasswordKek,
+  isAssignedUnicode15,
+  kxKeyPairFromSecret,
+  runtimeNormalizesUnicode15,
+  unwrapFromDevice,
+  verifyObject,
+  wrapToDevice,
+  wrapWithPassword,
+  x25519Shared,
+} from '../src/index.js';
 import { expectCode, loadVector, named, type Vec } from './helpers.js';
 
 describe('edge-cases.json', () => {
@@ -39,5 +55,29 @@ describe('edge-cases.json', () => {
   });
   it.each(named(v.ed25519_invalid))('rejects signature %s', (_n, c: Vec) => {
     expectCode(() => verifyObject(c.context, c.object, c.public_key), c.expect_error);
+  });
+
+  const pw = v.password_unicode;
+  it('pins passwords to the Unicode version and table of the vectors', () => {
+    expect(PASSWORD_UNICODE_VERSION).toBe(pw.unicode_version);
+    expect(UNICODE15_ASSIGNED_COUNT).toBe(pw.assigned_code_points);
+    let n = 0;
+    for (let cp = 0; cp <= 0x10ffff; cp++) if (isAssignedUnicode15(cp)) n++;
+    expect(n).toBe(pw.assigned_code_points);
+    expect(runtimeNormalizesUnicode15()).toBe(true);
+  });
+  it.each(named(pw.valid))('accepts password %s', (_n, c: Vec) => {
+    expect(() => checkPortablePassword(c.password)).not.toThrow();
+    expect(c.password.normalize('NFC')).toBe(c.password_nfc);
+  });
+  it.each(named(pw.invalid))('refuses password %s', (_n, c: Vec) => {
+    expectCode(() => checkPortablePassword(c.password), c.expect_error);
+    expectCode(() => wrapWithPassword({ vk: new Uint8Array(32), vaultId: 'AAAAAAAAAAAAAAAAAAAAAA', keyEpoch: 1, password: c.password }), c.expect_error);
+  });
+  it('NFD and NFC spellings derive the same password KEK', () => {
+    const e = pw.equivalent;
+    const params = { t: e.t, m: e.m, p: e.p };
+    expect(b64encode(derivePasswordKek(e.password_nfd, b64decode(e.salt), params))).toBe(e.kek);
+    expect(b64encode(derivePasswordKek(e.password_nfc, b64decode(e.salt), params))).toBe(e.kek);
   });
 });

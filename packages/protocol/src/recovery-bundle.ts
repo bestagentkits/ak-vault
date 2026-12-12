@@ -23,6 +23,7 @@ import {
   type RecoveryBundleWire,
 } from './recovery-bundle-parse.js';
 import { SIGN_CONTEXT, deviceIdFromSignPub, signKeyPairFromSeed, verifyObject } from './signing.js';
+import { checkPortablePassword } from './password-unicode.js';
 import { ARGON2_DEFAULTS, SALT_BYTES, argonNeedsUpgrade, derivePasswordKek, validateArgonParams, type ArgonParams } from './wrap-password.js';
 import { asId, asInt } from './validate.js';
 import { parseCheckpoint, type Checkpoint } from './checkpoints.js';
@@ -60,6 +61,7 @@ export function sealRecoveryBundle(args: SealRecoveryBundleArgs): RecoveryBundle
   const vaultId = asId(args.vaultId, 'vault_id');
   const seq = asInt(args.bundleSeq, 'bundle_seq', 1);
   const params = validateArgonParams(args.params ?? ARGON2_DEFAULTS);
+  checkPortablePassword(args.password);
   const vk: Record<string, string> = {};
   for (const [epoch, key] of Object.entries(args.vk)) vk[epoch] = b64encode(key);
   const plaintext: RecoveryBundlePlaintext = parseRecoveryBundlePlaintext({

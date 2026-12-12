@@ -24,6 +24,7 @@ import { NONCE_BYTES, TAG_BYTES, xc20pOpen, xc20pSeal } from './aead.js';
 import { randomBytes, utf8Decode, utf8Encode } from './bytes.js';
 import { cjsonBytes, cjsonParse, parseJson } from './canonical-json.js';
 import { fail } from './errors.js';
+import { checkPortablePassword } from './password-unicode.js';
 import { hkdf32 } from './hkdf.js';
 import { MAX_ACCOUNT_LENGTH } from './membership-types.js';
 import { RECOVERY_KEY_BYTES } from './recovery-key.js';
@@ -122,6 +123,7 @@ function normalizePassphrase(passphrase: unknown, seal: boolean): Uint8Array {
   const bytes = utf8Encode(nfc);
   if (bytes.length > KIT_BACKUP_MAX_PASSPHRASE_BYTES) fail('bad_request', 'backup passphrase is too long');
   if (seal && [...nfc].length < KIT_BACKUP_MIN_PASSPHRASE_CODE_POINTS) fail('bad_request', 'backup passphrase is too short');
+  if (seal) checkPortablePassword(passphrase, 'backup passphrase');
   return bytes;
 }
 

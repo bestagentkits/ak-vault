@@ -10,6 +10,7 @@ import { b64decode, b64encode } from './base64url.js';
 import { randomBytes, utf8Encode } from './bytes.js';
 import { NONCE_BYTES, xc20pOpen, xc20pSeal } from './aead.js';
 import { fail } from './errors.js';
+import { checkPortablePassword } from './password-unicode.js';
 import { asB64, asId, asInt, asObject, checkVersion, exactKeys } from './validate.js';
 
 export interface ArgonParams {
@@ -91,6 +92,7 @@ export interface WrapWithPasswordArgs {
 export function wrapWithPassword(args: WrapWithPasswordArgs): PasswordWrap {
   if (args.vk.length !== 32) fail('bad_request', 'vault key must be 32 bytes');
   const params = validateArgonParams(args.params ?? ARGON2_DEFAULTS);
+  checkPortablePassword(args.password);
   const vaultId = asId(args.vaultId, 'vault_id');
   const keyEpoch = asInt(args.keyEpoch, 'key_epoch', 1);
   const salt = args.salt ?? randomBytes(SALT_BYTES);

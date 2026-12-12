@@ -82,7 +82,8 @@ func isSmallOrderEncoding(enc []byte) bool {
 }
 
 // verifyEd25519Strict verifies an Ed25519 signature with the akv1 strict
-// rules: canonical S < L, canonical A and R, A not of small order, and the
+// rules: canonical S < L, canonical A and R, neither A nor R of small order
+// (as libsodium; honest signers never produce a small-order R), and the
 // cofactorless equation (crypto/ed25519).
 func verifyEd25519Strict(pub, msg, sig []byte) bool {
 	if len(pub) != ed25519.PublicKeySize || len(sig) != ed25519.SignatureSize {
@@ -91,7 +92,7 @@ func verifyEd25519Strict(pub, msg, sig []byte) bool {
 	if !lessLE(sig[32:], ed25519L) {
 		return false
 	}
-	if !canonicalPointEncoding(pub) || isSmallOrderEncoding(pub) || !canonicalPointEncoding(sig[:32]) {
+	if !canonicalPointEncoding(pub) || isSmallOrderEncoding(pub) || !canonicalPointEncoding(sig[:32]) || isSmallOrderEncoding(sig[:32]) {
 		return false
 	}
 	return ed25519.Verify(ed25519.PublicKey(pub), msg, sig)

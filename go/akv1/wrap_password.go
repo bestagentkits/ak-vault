@@ -151,6 +151,9 @@ func WrapWithPassword(args WrapWithPasswordArgs) (PasswordWrap, error) {
 	if err := ValidateArgonParams(params); err != nil {
 		return PasswordWrap{}, err
 	}
+	if err := CheckPortablePassword(args.Password, "password"); err != nil {
+		return PasswordWrap{}, err
+	}
 	if _, err := asID(args.VaultID, "vault_id"); err != nil {
 		return PasswordWrap{}, err
 	}
