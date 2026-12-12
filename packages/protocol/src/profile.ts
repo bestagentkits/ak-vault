@@ -6,7 +6,7 @@
  */
 import { cjson, type JsonObject } from './canonical-json.js';
 import { fail } from './errors.js';
-import { asArray, asEnum, asId, asInt, asObject, asWellFormed, exactKeys } from './validate.js';
+import { asArray, asEnum, asId, asInt, asObject, asWellFormed, exactKeys, hasForbiddenTextChar } from './validate.js';
 
 export const PROFILE_TEXT_KEYS = {
   description: 1024,
@@ -47,11 +47,6 @@ export interface ProfileField {
 
 export type Profile = Partial<Record<ProfileKey, ProfileField>>;
 
-// C0, DEL, C1, the Arabic letter mark, zero-width space, LRM/RLM, bidi
-// embeddings/overrides/isolates, line and paragraph separators, and the byte
-// order mark (zero-width no-break space). ZWNJ and ZWJ (U+200C, U+200D) are
-// allowed: Persian and Indic text and emoji sequences need them.
-const FORBIDDEN = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff]/;
 const EXPIRES_AT = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})Z$/;
 
 /** Profile text rule (spec §5.1): non-empty, at most `limit` code points, no control or bidi characters. */
@@ -60,7 +55,7 @@ export function asProfileText(value: unknown, what: string, limit: number): stri
   asWellFormed(value, what);
   const points = [...value].length;
   if (points < 1 || points > limit) fail('bad_request', `${what} must be 1..${limit} code points`);
-  if (FORBIDDEN.test(value)) fail('bad_request', `${what} contains a forbidden character`);
+  if (hasForbiddenTextChar(value)) fail('bad_request', `${what} contains a forbidden character`);
   return value;
 }
 
