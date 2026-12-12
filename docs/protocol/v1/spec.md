@@ -1608,7 +1608,9 @@ that device, current or removed (`auditAttestationFlags`; vectors: `audit.json`
 from the attested one, and `machine_non_read_event` when the attested device's kind is
 not `human` (a `machine` device, or one the reader cannot find in the membership
 state) and the event type is not a read event type, an unknown type included. An
-unattested entry (`null`) is not flagged. Flags are warnings shown with the entry: they
+unattested entry (`null`) is not flagged; only `null` is unattested, and any string,
+the empty string included, is an attestation compared as given (so `""` is always flagged
+`device_id_mismatch`). Flags are warnings shown with the entry: they
 never refuse the entry or the chain, and the chain checks above are unchanged.
 
 A reader parses a defined type strictly: a missing or malformed field, or a field its

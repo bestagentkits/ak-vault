@@ -322,7 +322,14 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 	evs.done()
 	for _, c := range f.recs("attestation") {
 		ev := mustOK(ParseAuditEvent(c.raw("event")))(t, c.path)
-		attested, _ := c.raw("attested_device_id").(string)
+		var attested *string
+		if raw := c.raw("attested_device_id"); raw != nil {
+			s, ok := raw.(string)
+			if !ok {
+				t.Fatalf("%s: attested_device_id must be a string or null", c.path)
+			}
+			attested = &s
+		}
 		kind, _ := c.raw("attested_kind").(string)
 		flags := []any{}
 		for _, f := range AuditAttestationFlags(ev, attested, kind) {

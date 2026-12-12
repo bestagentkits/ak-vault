@@ -113,17 +113,19 @@ const (
 
 // AuditAttestationFlags compares a decrypted event with the device the Worker
 // attests appended it (the device_id beside each entry of GET /audit, spec §7).
-// An empty attestedDeviceID means the entry carries no attestation: nothing is
-// flagged. attestedKind is that device's kind in the membership state (current
+// A nil attestedDeviceID (JSON null) means the entry carries no attestation:
+// nothing is flagged. Any string, the empty string included, is an attestation
+// and is compared as given, so a malformed one is flagged rather than skipped.
+// attestedKind is that device's kind in the membership state (current
 // devices or removals); any value other than "human", the empty string
 // included, counts as a machine, so a device the reader cannot place fails
 // closed. Flags are warnings; they never refuse the entry or the chain.
-func AuditAttestationFlags(ev AuditEvent, attestedDeviceID, attestedKind string) []string {
+func AuditAttestationFlags(ev AuditEvent, attestedDeviceID *string, attestedKind string) []string {
 	flags := []string{}
-	if attestedDeviceID == "" {
+	if attestedDeviceID == nil {
 		return flags
 	}
-	if ev.DeviceID != attestedDeviceID {
+	if ev.DeviceID != *attestedDeviceID {
 		flags = append(flags, AuditFlagDeviceIDMismatch)
 	}
 	if attestedKind != "human" {

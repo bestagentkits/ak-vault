@@ -91,7 +91,8 @@ export type AuditAttestationFlag = (typeof AUDIT_ATTESTATION_FLAGS)[number];
  * Compare a decrypted event with the device the Worker attests appended it (the
  * `device_id` beside each entry of `GET /audit`, spec §7). `attestedDeviceId` null
  * means the entry carries no attestation (appended before the Worker recorded one):
- * nothing is flagged. `attestedKind` is that device's `kind` in the membership state
+ * nothing is flagged. Any string, the empty string included, is an attestation and is
+ * compared as given, so a malformed one is flagged rather than skipped. `attestedKind` is that device's `kind` in the membership state
  * (current devices or removals); null, or any value other than `human`, counts as a
  * machine, so a device the reader cannot place fails closed.
  *
