@@ -21,6 +21,9 @@ name: Deploy
 # Staging (right before it deploys) and production (after that check) also refuse
 # when their commit is no longer the head of main, so a late CI run or a stale
 # approved run cannot overwrite a newer deploy.
+# Each deploy tags the Worker version with the first 12 characters of its commit
+# and puts the full commit SHA in the version message, so `wrangler deployments
+# status` maps a live version to its commit (docs/operations/runbooks.md).
 # After each deploy, .github/scripts/deploy-smoke-check.sh checks that the live
 # Worker reports the VAULT_SYNC_ENABLED value of that environment's Wrangler config
 # (healthz flag and an unauthenticated vault request: 401 on, 503 sync_disabled off).
@@ -132,12 +135,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHA: ${{ needs.gate.outputs.sha }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::staging environment is missing Cloudflare credentials"
             exit 1
           fi
-          npx wrangler deploy --env staging
+          npx wrangler deploy --env staging --tag "${SHA:0:12}" --message "commit ${SHA} (Deploy run ${GITHUB_RUN_ID})"
       # No credentials here: read-only GETs that print status codes and booleans only.
       - name: Smoke (health, landing page, sync flag matches the config)
         timeout-minutes: 20
@@ -196,12 +200,13 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          SHA: ${{ needs.gate.outputs.sha }}
         run: |
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then
             echo "::error::production environment is missing Cloudflare credentials"
             exit 1
           fi
-          npx wrangler deploy --env=""
+          npx wrangler deploy --env="" --tag "${SHA:0:12}" --message "commit ${SHA} (Deploy run ${GITHUB_RUN_ID})"
       # No credentials here: read-only GETs that print status codes and booleans only.
       - name: Smoke (health, landing page, sync flag matches the config)
         timeout-minutes: 20

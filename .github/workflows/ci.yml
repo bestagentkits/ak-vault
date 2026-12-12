@@ -49,6 +49,14 @@ jobs:
         run: test -z "$(gofmt -l .)"
       - run: go vet ./...
       - run: go test ./...
+      # The Docker e2e ak-web stand-in builds against the akv1 module above
+      # (replace directive), so it is vetted and raced in the same job.
+      - name: go vet (e2e fake-akweb)
+        working-directory: e2e/docker/fake-akweb
+        run: go vet ./...
+      - name: go test -race (e2e fake-akweb)
+        working-directory: e2e/docker/fake-akweb
+        run: go test -race ./...
 
   secrets-scan:
     name: Secret scan

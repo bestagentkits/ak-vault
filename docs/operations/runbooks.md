@@ -74,13 +74,18 @@ incident issue and notify the owner at once.
   which is why the emergency path sets the [deploy freeze](#deploy-freeze) first.
 
 **Staging rehearsal** (direct deploy, staging only; the production rule above still
-applies). Find the commit staging runs from the latest successful Deploy workflow
-run (CI deployments carry no Wrangler message), check it out clean and run
+applies). Find the commit staging runs with
+`pnpm --filter <worker package> exec wrangler deployments status --env staging`: the
+Deploy workflow tags every version it creates with the first 12 characters of its
+commit (`Tag`) and names the full commit SHA in `Message`
+(`commit <sha> (Deploy run <run id>)`). A version without them predates that change;
+match its version ID against the latest successful Deploy run's Deploy step log
+("Current Version ID") instead. Check that commit out clean and run
 `pnpm install --frozen-lockfile`. Then:
 
 ```sh
 pnpm --filter <worker package> exec wrangler deployments status --env staging   # note the current version ID
-pnpm --filter <worker package> exec wrangler deploy --env staging --var VAULT_SYNC_ENABLED:false --message "<issue URL>"
+pnpm --filter <worker package> exec wrangler deploy --env staging --var VAULT_SYNC_ENABLED:false --tag "$(git rev-parse --short=12 HEAD)" --message "<issue URL>"
 # restore the prior value by rolling back to the version noted above
 pnpm --filter <worker package> exec wrangler rollback <VERSION_ID> --name <staging worker name> --message "<issue URL>"
 ```
@@ -129,21 +134,27 @@ echoing them, and only after `pnpm install` (as CI does).
    smoke step may then fail because the live flag no longer matches the config; that
    is expected, so do not re-run it.
    Never approve a production deployment that is waiting for review.
-3. Find the commit production runs: the latest Deploy workflow run whose
-   `production` job succeeded. Its Deploy step log shows the version it created
-   ("Current Version ID"). From `worker/` in the main checkout, run
-   `pnpm exec wrangler deployments status --env=""` and compare. If the live version
-   differs (a rollback or an earlier emergency deploy is in effect), stop: do not
-   deploy a commit you cannot match to the live version; escalate on the incident
-   issue. Otherwise check that commit out clean and run
-   `pnpm install --frozen-lockfile`. Deploying it keeps the code and every other var
-   unchanged: without `--keep-vars`, Wrangler replaces all vars with the
+3. Find the commit production runs. From `worker/` in the main checkout, run
+   `pnpm exec wrangler deployments status --env=""`. The live version's `Tag` is the
+   first 12 characters of its commit and, for a version the Deploy workflow created,
+   `Message` names the full SHA (`commit <sha> (Deploy run <run id>)`); an earlier
+   emergency deploy carries the same tag (step 4). A rollback keeps the annotations of
+   the version it targets, so it still maps to that version's commit;
+   `pnpm exec wrangler versions list --env=""` shows the tag and message of the
+   recent versions. Resolve the tag with `git rev-parse <tag>^{commit}` and check it
+   matches the message when there is one. A version without a tag predates this
+   annotation: match its version ID against the Deploy step log ("Current Version
+   ID") of the latest Deploy run whose `production` job succeeded. If neither maps the
+   live version to exactly one commit, stop: do not deploy a commit you cannot match
+   to the live version; escalate on the incident issue. Otherwise check that commit
+   out clean and run `pnpm install --frozen-lockfile`. Deploying it keeps the code
+   and every other var unchanged: without `--keep-vars`, Wrangler replaces all vars with the
    checked-out config plus `--var`.
 4. From `worker/` in that checkout, deploy, targeting production explicitly
    (`--env=""` selects the top-level Wrangler config, which is production):
 
    ```sh
-   pnpm exec wrangler deploy --env="" --var VAULT_SYNC_ENABLED:false --message "<incident issue URL>"
+   pnpm exec wrangler deploy --env="" --var VAULT_SYNC_ENABLED:false --tag "$(git rev-parse --short=12 HEAD)" --message "<incident issue URL>"
    ```
 
 5. Verify from outside as described [above](#kill-switch) until several
