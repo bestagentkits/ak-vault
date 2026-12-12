@@ -2201,7 +2201,10 @@ new vault, never on a rekey, a recovery enrollment or any other request, and it
 counts the vaults whose genesis the Worker accepted after the cap was introduced;
 an account that already owned more keeps every one of them. There is no vault
 deletion, so a created vault holds its place for its life. If the Worker cannot
-consult the account's count, the genesis is refused (`503`), never admitted.
+consult the account's count, the genesis is refused (`503`), never admitted. The
+cap is set per deployment (default 3); `/v1/meta` publishes the value in force as
+`limits.vaults_per_account`, and a client reads it there rather than assuming the
+default.
 
 The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
 carries `error.required_scope`, the public scope name the tool needs (one of the PRM
@@ -2502,6 +2505,7 @@ under an earlier revision does not verify and is reset rather than migrated.
   `edge-cases.json` gains the small-order `R` and `password_unicode` vectors.
 - **2026-12 (issue #25):** per-account vault cap, additive: a genesis past
   `vaults_per_account` (§10) is refused with `403 quota_exceeded`; no other request
-  changes. §10 now states that a second recovery `device_add` into a vault holding
+  changes. The cap is set per deployment (default 3) and `/v1/meta` publishes the
+  value in force. §10 now states that a second recovery `device_add` into a vault holding
   `devices_per_vault` + 1 devices is refused until the lost device is removed. No wire
   body or vector changes.

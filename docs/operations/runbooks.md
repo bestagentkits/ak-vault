@@ -346,7 +346,12 @@ names, HTTP statuses and stable error codes.
 - The smoke's two device keys are kept in a local `0600` state file outside the
   repository and reused across runs, because ak-web binds a device key to one
   account and caps live device keys per account. Each run creates a new synthetic
-  vault; the Worker has no per-account vault limit, and these vaults are abandoned.
+  vault, which is abandoned but keeps its slot under the
+  [per-account vault cap](#per-account-vault-cap): with the default cap of 3 the
+  smoke account's fourth run fails at genesis with `403 quota_exceeded`. The same
+  holds for `worker/scripts/staging-restore-rehearsal.ts`, which also creates a vault
+  per run. Raise the cap on staging (below), or run the smoke with a fresh test
+  account.
 - Write the session's access token (from an `ak login` email sign-in against ak-web
   staging) into a `0600` file outside the repository without echoing it, and delete
   the file after the run. On POSIX systems the smoke refuses secret files that are
@@ -363,6 +368,31 @@ names, HTTP statuses and stable error codes.
   on the environment (it would override the JWKS URL).
 - Staging no longer uses a test-only issuer; delete any old staging test issuer
   private key left on operator machines.
+
+### Per-account vault cap
+
+The Worker refuses the genesis of a new vault once the vault's `owner_account`
+already holds `vaults_per_account` vaults ([spec §10](../protocol/v1/spec.md#10-errors-and-limits),
+[cost model](./cost-model.md#wrap-storage-bound-25)). The default is
+`LIMITS.vaults_per_account` in `worker/src/limits.ts`. A deployment sets its own with
+the `VAULT_VAULTS_PER_ACCOUNT` Worker variable (contract: `vaultsPerAccount` in
+`worker/src/env.ts`): a positive decimal integer; unset or malformed means the
+default, so a typo never lifts the cap. Check the value in force at `/v1/meta`
+`limits.vaults_per_account` after a deploy.
+
+- **Staging.** The smoke and restore-rehearsal scripts each create a vault per run
+  on one test account, so staging needs a higher cap before they run more than three
+  times on that account. `worker/wrangler.jsonc` is a code-owner path: the owner adds
+  `VAULT_VAULTS_PER_ACCOUNT` to the staging `vars` there (a reviewed config change
+  that deploys through the Deploy workflow); agents do not edit it. Until then, use a
+  fresh test account per three runs.
+- **Self-hosting.** Set `VAULT_VAULTS_PER_ACCOUNT` in your own Wrangler config (or as
+  a dashboard variable) to the number of vaults one account may hold; each vault's
+  worst-case wrap storage is in the cost model.
+- **Production** keeps the default unless the owner decides otherwise; a change is a
+  reviewed config PR like any other `wrangler.jsonc` change.
+- Lowering the cap never removes a vault: accounts already at or above it keep their
+  vaults and only new ones are refused.
 
 **Protocol revisions without a version bump.** A revision listed under "Revisions" in
 the [spec](../protocol/v1/spec.md#revisions) changes wire bodies, so a vault created
@@ -517,6 +547,10 @@ Restoring a vault is **an incident in itself**:
   and puts the key epoch back. Compare the membership head before and after; if a
   removal was undone, the owner removes the device again and rekeys at once.
   Revocations in the registry still hold.
+- The [per-account vault cap](#per-account-vault-cap) registry lives in the
+  account's relay object, which the operator route cannot reach. A vault restored
+  to before its genesis keeps its slot there: the account still counts it, and only
+  a genesis retried with the same vault ID is admitted on that slot (fail closed).
 - Revocations live in the separate revocation registry object, which the operator
   route cannot reach. Never restore it to before a revocation by any other means: it
   would un-revoke sessions and devices.

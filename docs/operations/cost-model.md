@@ -403,17 +403,20 @@ own vault, whose membership log is then exhausted. What would make it a cost pro
 is the number of vaults, which is why the bound is per account rather than per
 vault:
 
-- **Per-account vault cap.** `vaults_per_account` (3, the dogfood plan limit the
-  owner set on [#237](https://github.com/bestagentkits/ak-vault/issues/237)) is
-  checked at genesis only, so it never blocks a required rekey or recovery. Worst
-  case per account: 3 × 0.8 GB, about $0.50 a month. The cap counts vaults created
+- **Per-account vault cap.** `vaults_per_account` (default 3, the dogfood plan limit
+  the owner set on [#237](https://github.com/bestagentkits/ak-vault/issues/237); a
+  deployment may set its own with `VAULT_VAULTS_PER_ACCOUNT`, and `/v1/meta`
+  `limits.vaults_per_account` publishes the value in force) is checked at genesis
+  only, so it never blocks a required rekey or recovery. Worst case per account:
+  cap × 0.8 GB, about $0.50 a month at the default. The cap counts vaults created
   after it shipped; accounts that already held more keep them.
 - **No byte budget on wrap sets.** A byte budget would have to exempt the same
   events to keep rekeys and recovery unblocked, so it would bound nothing the event
   cap does not already bound.
 
 Re-check this section if `membership_events_per_vault`, `wraps_per_request` or
-`vaults_per_account` change, or when paid plans set their own vault counts.
+`vaults_per_account` (the default or a deployment's `VAULT_VAULTS_PER_ACCOUNT`)
+change, or when paid plans set their own vault counts.
 
 ## Remote access (not measured)
 
