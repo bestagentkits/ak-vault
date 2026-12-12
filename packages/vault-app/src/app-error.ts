@@ -17,6 +17,8 @@ export const APP_ERROR_CODES = [
   'enroll_wrong_device',
   'enroll_not_approved',
   'enroll_sas_mismatch',
+  'enroll_form_mismatch',
+  'enroll_attempts_exhausted',
   'vault_verification_failed',
   'rollback',
   'fork',

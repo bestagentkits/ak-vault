@@ -10,7 +10,7 @@ import { calendarDaysUntil } from '../src/ui/views.js';
 import { DAY_MS, EXPIRING_SOON_DAYS, parseExpiresMs, rotationInfo, type RotationInput } from '../src/sync/rotation.js';
 import type { ItemView } from '../src/sync/vault-sync.js';
 import { FakeWorld } from './helpers/fake-world.js';
-import { Browser, allByTestId, byTestId, type Page } from './helpers/dashboard-page.js';
+import { Browser, answerJoin, allByTestId, byTestId, type Page } from './helpers/dashboard-page.js';
 
 const NOW = 1_800_000_000_000;
 const base: RotationInput = { createdMs: NOW - 10 * DAY_MS, rotatedMs: null, rotateTtlDays: null, flaggedMs: null, flaggedEpoch: null, keyEpoch: 1, workflow: null, expiresMs: null };
@@ -183,11 +183,9 @@ describe('dashboard expiry warnings', () => {
     expect(world.ownerWrite(id, 'unverified', 'b', { base: 1, ts: at + 1, meta }).status).toBe(200);
     const b = new Browser(world);
     const page = await b.signIn();
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
+    await answerJoin(world, page);
     // This browser never holds epoch 1, so the base of the head is unverifiable.
-    world.approve(joinCode, offer.nonceI, { omitEpochs: [1] });
+    world.approve2({ omitEpochs: [1] });
     await page.controller.checkApproval();
     const item = itemNamed(page, 'unverified');
     // The field is still listed (marked `sync`), but it raises no warning.

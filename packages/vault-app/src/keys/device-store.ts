@@ -68,7 +68,7 @@ export interface AdvanceResult {
 export function decideAdvance(stored: StoredDevice | null, next: StoredDevice): { outcome: AdvanceResult['outcome']; write: StoredDevice | null; position: WitnessedState | null } {
   const enrollment = next.enrollment;
   const current = stored?.enrollment;
-  if (!stored || !enrollment || !current || deviceIdOf(stored.keys) !== deviceIdOf(next.keys) || current.vaultId !== enrollment.vaultId || current.nonceI !== enrollment.nonceI || stored.nonceJ !== next.nonceJ) {
+  if (!stored || !enrollment || !current || deviceIdOf(stored.keys) !== deviceIdOf(next.keys) || current.vaultId !== enrollment.vaultId || current.nonceI !== enrollment.nonceI || stored.nonceJ !== next.nonceJ || stored.joinForm !== next.joinForm) {
     return { outcome: 'stale', write: null, position: null };
   }
   const have = current.witnessed;
@@ -96,12 +96,23 @@ export interface Enrollment {
   witnessed: WitnessedState | null;
 }
 
+/**
+ * Which enrollment codes the join uses: `akj2` the committed codes (spec §3.9),
+ * `akj1` the uncommitted fallback for an older `ak` CLI (spec §3.8).
+ */
+export type JoinForm = 'akj2' | 'akj1';
+
 export interface StoredDevice {
   v: 1;
   account: string;
   keys: DeviceKeyMaterial;
   label: string;
+  /** The join nonce of the current join; under `akj2` it stays private until the reveal. */
   nonceJ: string;
+  /** Entries stored before committed codes read as `akj1`: their nonce was already published in an `akj1-` code. */
+  joinForm: JoinForm;
+  /** Accepted offers not followed by this device's approved `device_add`; persists until the person resumes. */
+  attempts: number;
   enrollment: Enrollment | null;
 }
 
@@ -161,7 +172,11 @@ export function parseStoredDevice(value: unknown, account: string): StoredDevice
   if (d['v'] !== 1 || d['account'] !== account || !isDeviceKeyMaterial(d['keys']) || !isString(d['label']) || !isString(d['nonceJ'])) return null;
   const enrollment = parseEnrollment(d['enrollment']);
   if (enrollment === undefined) return null;
-  return { v: 1, account, keys: d['keys'], label: d['label'], nonceJ: d['nonceJ'], enrollment };
+  const form = d['joinForm'];
+  if (form !== undefined && form !== 'akj2' && form !== 'akj1') return null;
+  const attempts = d['attempts'];
+  if (attempts !== undefined && !isCount(attempts)) return null;
+  return { v: 1, account, keys: d['keys'], label: d['label'], nonceJ: d['nonceJ'], joinForm: form ?? 'akj1', attempts: attempts ?? 0, enrollment };
 }
 
 export function memoryDeviceStore(): DeviceStore & { entries: Map<string, StoredDevice> } {

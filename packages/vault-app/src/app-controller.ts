@@ -8,7 +8,7 @@
 import { b64encode, type DeviceKx, type DeviceSigner } from '@ak-vault/protocol';
 import { AppError, appErrorCode, type AppErrorCode } from './app-error.js';
 import { loadAppConfig, type AppConfig } from './config.js';
-import { isWitnessedOlder, mergeWitnessed, type DeviceStore, type StoredDevice, type WitnessedState } from './keys/device-store.js';
+import { isWitnessedOlder, mergeWitnessed, type DeviceStore, type JoinForm, type StoredDevice, type WitnessedState } from './keys/device-store.js';
 import { deviceIdOf, deviceKx, deviceSigner, generateDeviceKeys } from './keys/webcrypto-device-keys.js';
 import {
   beginSignIn,
@@ -22,7 +22,7 @@ import {
   type PendingStore,
 } from './oauth/pkce-client.js';
 import { createAkvClient, isVaultApiError, type AkvClient } from './sync/akv-client.js';
-import { acceptOffer, DEFAULT_DEVICE_LABEL, joinCodeFor, newJoinNonce, sanitizeLabel } from './sync/enroll.js';
+import { acceptOffer, DEFAULT_DEVICE_LABEL, DEFAULT_JOIN_FORM, enrollmentStopped, joinCodeFor, newJoinNonce, revealCodeFor, sanitizeLabel } from './sync/enroll.js';
 import { buildItemHistory, type ItemHistory } from './sync/history.js';
 import { buildMembershipView, roleCanWrite, type MembershipView } from './sync/membership-view.js';
 import { openRecord, pullVault, type ItemView, type VaultSnapshot } from './sync/vault-sync.js';
@@ -119,8 +119,10 @@ export type Screen =
   | { kind: 'loading' }
   | { kind: 'fatal'; code: AppErrorCode }
   | { kind: 'signed_out'; notice: Notice | null }
-  | { kind: 'join'; joinCode: string; deviceId: string; notice: Notice | null }
-  | { kind: 'approve'; sas: string; deviceId: string; notice: Notice | null }
+  /** `joinCode` is null while enrollment is stopped after too many attempts. */
+  | { kind: 'join'; form: JoinForm; joinCode: string | null; deviceId: string; notice: Notice | null }
+  /** `reveal` is the `akr2-` code to give the owner device (committed form only). */
+  | { kind: 'approve'; form: JoinForm; sas: string; reveal: string | null; deviceId: string; notice: Notice | null }
   | { kind: 'vault'; items: ItemView[]; matches: string[] | null; unreadable: number; hidden: number; rekeyRequired: boolean; canWrite: boolean; membership: MembershipView; nowMs: number; deviceId: string; notice: Notice | null; busy: boolean; approvals: string[] }
   | { kind: 'history'; history: ItemHistory; canWrite: boolean; deviceId: string; notice: Notice | null; busy: boolean }
   | { kind: 'write'; deviceId: string; request: WriteRequestView | null; open: boolean; busy: boolean; retry: boolean; receipt: string | null; notice: Notice | null }
@@ -367,7 +369,7 @@ export class AppController {
       const existing = await this.deps.devices.get(account);
       if (existing) return existing;
       const keys = await generateDeviceKeys(this.deps.subtle);
-      const device: StoredDevice = { v: 1, account, keys, label: sanitizeLabel(DEFAULT_DEVICE_LABEL), nonceJ: newJoinNonce(), enrollment: null };
+      const device: StoredDevice = { v: 1, account, keys, label: sanitizeLabel(DEFAULT_DEVICE_LABEL), nonceJ: newJoinNonce(), joinForm: DEFAULT_JOIN_FORM, attempts: 0, enrollment: null };
       await this.deps.devices.put(device);
       return device;
     };
@@ -382,11 +384,11 @@ export class AppController {
     if (!device.enrollment?.confirmed && this.writeLink) notice ??= { kind: 'info', code: 'write_enroll' };
     if (!device.enrollment?.confirmed && this.approvalLink) notice ??= { kind: 'info', code: 'approval_enroll' };
     if (!device.enrollment) {
-      this.show({ kind: 'join', joinCode: joinCodeFor(device), deviceId, notice });
+      this.showJoin(device, notice);
       return;
     }
     if (!device.enrollment.confirmed) {
-      this.show({ kind: 'approve', sas: device.enrollment.sas, deviceId, notice });
+      this.showApprove(device, notice);
       return;
     }
     await this.sync(notice);
@@ -411,27 +413,97 @@ export class AppController {
     return this.syncToken;
   }
 
-  /** Paste the owner's offer code: verify it answers this device and show the SAS. */
+  /** The join screen: the join code of the current form, or none while enrollment is stopped. */
+  private showJoin(device: StoredDevice, notice: Notice | null): void {
+    const deviceId = deviceIdOf(device.keys);
+    if (enrollmentStopped(device)) {
+      this.show({ kind: 'join', form: device.joinForm, joinCode: null, deviceId, notice: { kind: 'error', code: 'enroll_attempts_exhausted' } });
+      return;
+    }
+    this.show({ kind: 'join', form: device.joinForm, joinCode: joinCodeFor(device), deviceId, notice });
+  }
+
+  private showApprove(device: StoredDevice, notice: Notice | null): void {
+    this.show({ kind: 'approve', form: device.joinForm, sas: device.enrollment!.sas, reveal: revealCodeFor(device), deviceId: deviceIdOf(device.keys), notice });
+  }
+
+  /**
+   * Paste the owner's offer code: verify it answers this device's join and show
+   * the SAS (and, for a committed join, the reveal). A join accepts one offer:
+   * once one is accepted, further offers are ignored until the person starts
+   * over with a new join. Each accepted offer counts as an attempt until this
+   * device's approval verifies.
+   */
   async submitOffer(code: string): Promise<void> {
     const device = this.device;
     if (!device || !this.config) return;
+    // Another tab of this profile may already have accepted an offer for this join or started a new one.
+    const stored = await this.deps.devices.get(device.account);
+    if (!stored || !this.sameDevice(stored) || stored.nonceJ !== device.nonceJ || stored.joinForm !== device.joinForm) {
+      if (stored && this.sameDevice(stored)) this.device = stored;
+      await this.route({ kind: 'error', code: 'enroll_wrong_device' });
+      return;
+    }
+    if (stored.enrollment || enrollmentStopped(stored)) {
+      this.device = stored;
+      await this.route();
+      return;
+    }
     try {
-      const enrollment = acceptOffer(code, device, this.config.origin);
-      const next = { ...device, enrollment };
+      const enrollment = acceptOffer(code, stored, this.config.origin);
+      const next: StoredDevice = { ...stored, enrollment, attempts: stored.attempts + 1 };
       await this.deps.devices.put(next);
       this.device = next;
     } catch (err) {
-      this.show({ kind: 'join', joinCode: joinCodeFor(device), deviceId: deviceIdOf(device.keys), notice: { kind: 'error', code: appErrorCode(err, 'enroll_code_invalid') } });
+      this.showJoin(device, { kind: 'error', code: appErrorCode(err, 'enroll_code_invalid') });
       return;
     }
     await this.route();
   }
 
-  /** Discard a pending offer and show the join code again (same device keys). */
-  async restartEnrollment(): Promise<void> {
+  /**
+   * Discard a pending offer and start a new join with a fresh nonce (same device
+   * keys), in `form` or the current form. A fresh nonce on every switch keeps a
+   * nonce an `akj1-` code published out of any commitment.
+   */
+  async restartEnrollment(form?: JoinForm): Promise<void> {
+    const device = await this.latestUnconfirmed();
+    if (!device) return;
+    const next: StoredDevice = { ...device, joinForm: form ?? device.joinForm, nonceJ: newJoinNonce(), enrollment: null };
+    await this.deps.devices.put(next);
+    this.device = next;
+    await this.route();
+  }
+
+  /**
+   * This tab's device with the attempt count another tab may have raised since,
+   * or null when there is none or it is already confirmed (then the stored one is
+   * shown). The count only grows until the person resumes.
+   */
+  private async latestUnconfirmed(): Promise<StoredDevice | null> {
     const device = this.device;
-    if (!device || device.enrollment?.confirmed) return;
-    const next: StoredDevice = { ...device, nonceJ: newJoinNonce(), enrollment: null };
+    if (!device || device.enrollment?.confirmed) return null;
+    const stored = await this.deps.devices.get(device.account);
+    if (stored && this.sameDevice(stored) && stored.enrollment?.confirmed) {
+      this.device = stored;
+      await this.route();
+      return null;
+    }
+    const attempts = stored && this.sameDevice(stored) ? Math.max(device.attempts, stored.attempts) : device.attempts;
+    return { ...device, attempts };
+  }
+
+  /** Switch the join between the committed codes and the older-CLI fallback. */
+  async useJoinForm(form: JoinForm): Promise<void> {
+    if (this.device?.enrollment || this.device?.joinForm === form) return;
+    await this.restartEnrollment(form);
+  }
+
+  /** The person's deliberate resume after the attempt limit: clear the count and start a new join. */
+  async resumeEnrollment(): Promise<void> {
+    const device = await this.latestUnconfirmed();
+    if (!device || !enrollmentStopped(device)) return;
+    const next: StoredDevice = { ...device, attempts: 0, nonceJ: newJoinNonce(), enrollment: null };
     await this.deps.devices.put(next);
     this.device = next;
     await this.route();
@@ -507,7 +579,7 @@ export class AppController {
       if (pendingApproval && this.device) {
         const code = isVaultApiError(err, 'forbidden') ? 'enroll_not_approved' : appErrorCode(err, 'server');
         if (code === 'enroll_not_approved' || code === 'enroll_sas_mismatch' || code === 'network' || code === 'server') {
-          this.show({ kind: 'approve', sas: start.enrollment!.sas, deviceId: deviceIdOf(start.keys), notice: { kind: 'error', code } });
+          this.showApprove(start, { kind: 'error', code });
           return;
         }
       }

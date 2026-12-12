@@ -234,6 +234,15 @@ stays pre-release until every box is checked at the exact commit and the owner d
       `forbidden` for a reveal whose `vault_id` or `joiner` differs from the pending
       enrollment. On both: the attempt count survives a client restart until a deliberate
       human resume.
+      Dashboard side done ([#146](https://github.com/bestagentkits/ak-vault/issues/146)): it
+      prints `akj2-` by default, accepts only `ako2-` for it, prints `akr2-` after the offer,
+      shows `sas2Code`, checks `device_add.sas` against `sas2Digest` with the offer's origin
+      and trust anchor, accepts one offer per join, and counts and stops as above
+      (`packages/vault-app/test/dashboard-flow.test.ts`, enrollment). It keeps `akj1-` as a
+      labelled fallback for an older `ak` CLI. The box stays open until the `ak` CLI enrolls
+      with committed codes and refuses `akj1-`
+      ([bestagentkits/agentkit#2733](https://github.com/bestagentkits/agentkit/issues/2733)),
+      after which the dashboard fallback is removed.
 - [ ] Relay: Worker tests for the closed frame set and close codes, signed `hello` and
       `result`, `reauth` before expiry, revocation and membership checked before each
       call (a device removed mid-connection gets no further call), a replaced

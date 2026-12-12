@@ -11,7 +11,7 @@ import { randomId, type SignedRecord } from '@ak-vault/protocol';
 import { parseWriteLink } from '../src/sync/write-request.js';
 import { remaining } from '../src/ui/views.js';
 import { FakeWorld, ORIGIN } from './helpers/fake-world.js';
-import { Browser, byTestId, settle, type Page } from './helpers/dashboard-page.js';
+import { Browser, answerJoin, byTestId, settle, type Page } from './helpers/dashboard-page.js';
 
 const SENTINEL = 'sentinel-value-4d2b8e61f0';
 const NAME = 'deploy-api-key';
@@ -199,10 +199,8 @@ describe('write-request link', () => {
     const page = await b.signIn();
     expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'write_enroll' } });
     expect(writeRequestCalls(world)).toEqual([]);
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
-    world.approve(joinCode, offer.nonceI);
+    await answerJoin(world, page);
+    world.approve2();
     await page.controller.checkApproval();
     expect(page.controller.current()).toMatchObject({ kind: 'write', open: true, request: { name: NAME } });
   });

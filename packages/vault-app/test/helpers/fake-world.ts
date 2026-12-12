@@ -17,7 +17,15 @@ import {
   computeStateDigest,
   createDeviceKeys,
   deviceIdFromSignPub,
+  encodeOffer2Code,
   encodeOfferCode,
+  parseJoin2Code,
+  parseReveal2Code,
+  sas2Code,
+  sas2Digest,
+  verifyNonceJReveal,
+  type Join2Code,
+  type Sas2Input,
   isAkvError,
   nextLogHead,
   nextMembershipEvent,
@@ -211,7 +219,7 @@ export class FakeWorld {
     );
   }
 
-  /** What `ak secrets devices approve <join>` prints: the offer code and the SAS. */
+  /** What `ak secrets devices approve <akj1- join>` prints: the `ako1-` offer code and the SAS. */
   offerFor(joinCode: string, opts: { origin?: string; joiner?: string; trustAnchor?: string } = {}): { code: string; sas: string; nonceI: string } {
     const join = parseJoinCode(joinCode);
     const nonceI = b64encode(randomBytes(16));
@@ -224,7 +232,76 @@ export class FakeWorld {
     return { code, sas, nonceI };
   }
 
-  /** The owner's `device_add` after the SAS matched. `wrongSas` signs another transcript. */
+  /**
+   * The owner side of committed enrollment (spec §3.9), in its three-code order:
+   * {@link offer2For} answers an `akj2-` join with an `ako2-` offer and holds the
+   * one pending enrollment; {@link takeReveal} checks the `akr2-` reveal against
+   * the commitment and only then returns the SAS; {@link approve2} signs the
+   * `device_add` with the committed digest.
+   */
+  pending2: { join: Join2Code; nonceI: string; origin: string; trustAnchor: string; nonceJ: string | null } | null = null;
+
+  /** What the owner prints for an `akj2-` join: the `ako2-` offer, no SAS yet. A new offer discards the pending one. */
+  offer2For(joinCode: string, opts: { origin?: string; joiner?: string; trustAnchor?: string; commit?: string } = {}): { code: string; nonceI: string } {
+    const join = parseJoin2Code(joinCode);
+    const nonceI = b64encode(randomBytes(16));
+    const origin = opts.origin ?? ORIGIN;
+    const trustAnchor = opts.trustAnchor ?? this.owner.record.sign_pub;
+    const code = encodeOffer2Code({
+      vault_origin: origin, vault_id: this.vaultId, initiator: this.owner.record.device_id,
+      joiner: opts.joiner ?? join.device.device_id, nonce_i: nonceI, nonce_j_commit: opts.commit ?? join.nonce_j_commit,
+      trust_anchor: trustAnchor, checkpoint: this.checkpoint(),
+    });
+    this.pending2 = { join, nonceI, origin, trustAnchor, nonceJ: null };
+    return { code, nonceI };
+  }
+
+  private sas2Input(nonceJ: string, over: { origin?: string; trustAnchor?: string; nonceI?: string } = {}): Sas2Input {
+    const p = this.pending2!;
+    return {
+      vault_id: this.vaultId, vault_origin: over.origin ?? p.origin, trust_anchor: over.trustAnchor ?? p.trustAnchor,
+      initiator: this.owner.record.device_id, joiner: p.join.device, nonce_i: over.nonceI ?? p.nonceI, nonce_j: nonceJ,
+    };
+  }
+
+  /** The owner takes the `akr2-` reveal: refused (and the pending enrollment dropped) unless it opens the commitment. Returns the SAS it shows. */
+  takeReveal(revealCode: string): string {
+    const p = this.pending2;
+    if (!p) throw new Error('no pending committed enrollment');
+    const reveal = parseReveal2Code(revealCode);
+    try {
+      if (reveal.vault_id !== this.vaultId || reveal.joiner !== p.join.device.device_id) throw new Error('reveal for another enrollment');
+      verifyNonceJReveal(p.join.nonce_j_commit, reveal.nonce_j);
+    } catch (err) {
+      this.pending2 = null;
+      throw err;
+    }
+    p.nonceJ = reveal.nonce_j;
+    return sas2Code(this.sas2Input(reveal.nonce_j));
+  }
+
+  /**
+   * The owner's `device_add` for the pending committed enrollment after the SAS
+   * matched. `wrongSas` signs another `nonce_i`; `origin` and `trustAnchor`
+   * sign the committed digest over another origin or anchor; `uncommittedDigest`
+   * signs the `akj1-` digest of the same nonces.
+   */
+  approve2(opts: { wrongSas?: boolean; origin?: string; trustAnchor?: string; uncommittedDigest?: boolean; omitEpochs?: number[] } = {}): void {
+    const p = this.pending2;
+    if (!p?.nonceJ) throw new Error('no revealed committed enrollment');
+    const st = this.state();
+    const device = p.join.device;
+    const ws = [...this.vks.entries()].filter(([e]) => !opts.omitEpochs?.includes(e)).map(([e, vk]) => wrapToDevice({ vk, vaultId: this.vaultId, keyEpoch: e, recipient: device }));
+    const sas = opts.uncommittedDigest
+      ? sasDigest({ vault_id: this.vaultId, initiator: this.owner.record.device_id, joiner: device, nonce_i: p.nonceI, nonce_j: p.nonceJ })
+      : sas2Digest(this.sas2Input(p.nonceJ, { ...(opts.origin ? { origin: opts.origin } : {}), ...(opts.trustAnchor ? { trustAnchor: opts.trustAnchor } : {}), ...(opts.wrongSas ? { nonceI: b64encode(randomBytes(16)) } : {}) }));
+    const ev = nextMembershipEvent(st, { type: 'device_add', ts: Date.now(), author: this.owner.record.device_id, body: { device: device as unknown as JsonObject, sas, wraps_digest: wrapsDigest(ws) } }, this.owner.signSecret);
+    this.events.push(ev);
+    this.wraps.set(ev.seq, ws);
+    this.pending2 = null;
+  }
+
+  /** The owner's `device_add` after the SAS matched (uncommitted `akj1-` form). `wrongSas` signs another transcript. */
   approve(joinCode: string, nonceI: string, opts: { wrongSas?: boolean; omitEpochs?: number[] } = {}): void {
     const join = parseJoinCode(joinCode);
     const st = this.state();

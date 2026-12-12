@@ -42,6 +42,12 @@ test.describe('dashboard flow (signed-in account, phase-10 ak)', () => {
 
   test('signs in and shows a join code for this new browser', async () => {
     await signIn(page);
+    // The dashboard prints committed codes by default.
+    expect(((await page.getByTestId('join-code').textContent()) ?? '').trim()).toMatch(/^akj2-/);
+    // The shipped `ak` CLI cannot answer akj2- yet (bestagentkits/agentkit#2733), so the operator
+    // run uses the labelled older-CLI fallback.
+    await page.getByTestId('use-legacy-join').click();
+    await expect(page.getByTestId('legacy-warning')).toBeVisible();
     joinCode = ((await page.getByTestId('join-code').textContent()) ?? '').trim();
     expect(joinCode).toMatch(/^akj1-/);
   });

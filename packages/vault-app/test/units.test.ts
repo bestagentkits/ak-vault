@@ -93,10 +93,21 @@ describe('device keys', () => {
   it('survive the store as keys, and a tampered entry reads as absent', async () => {
     const store = memoryDeviceStore();
     const keys = await generateDeviceKeys();
-    await store.put({ v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), enrollment: null });
+    await store.put({ v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), joinForm: 'akj2', attempts: 0, enrollment: null });
     expect((await store.get('a'))!.keys.signKey.extractable).toBe(false);
     expect(await store.get('b')).toBeNull();
     store.entries.set('a', { ...store.entries.get('a')!, keys: { ...keys, signKey: 'raw' as unknown as CryptoKey } });
+    expect(await store.get('a')).toBeNull();
+  });
+
+  it('read an entry stored before committed codes as the uncommitted form with no attempts, and refuse an unknown form', async () => {
+    const store = memoryDeviceStore();
+    const keys = await generateDeviceKeys();
+    store.entries.set('a', { v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), enrollment: null } as unknown as StoredDevice);
+    expect(await store.get('a')).toMatchObject({ joinForm: 'akj1', attempts: 0 });
+    store.entries.set('a', { ...store.entries.get('a')!, joinForm: 'akj3' as never });
+    expect(await store.get('a')).toBeNull();
+    store.entries.set('a', { ...store.entries.get('a')!, joinForm: 'akj2', attempts: -1 });
     expect(await store.get('a')).toBeNull();
   });
 });
@@ -146,7 +157,7 @@ describe('sync position compare-and-save', () => {
   async function enrolled(witnessed: WitnessedState | null): Promise<StoredDevice> {
     const keys = await generateDeviceKeys();
     const enrollment = { origin: ORIGIN, vaultId: 'v', initiator: 'i', nonceI: 'ni', trustAnchor: 't', offerCheckpoint: null as never, sas: '123456', confirmed: true, witnessed };
-    return { v: 1, account: 'a', keys, label: 'x', nonceJ: 'nj', enrollment };
+    return { v: 1, account: 'a', keys, label: 'x', nonceJ: 'nj', joinForm: 'akj2', attempts: 0, enrollment };
   }
   const withPosition = (d: StoredDevice, w: WitnessedState): StoredDevice => ({ ...d, enrollment: { ...d.enrollment!, witnessed: w } });
 

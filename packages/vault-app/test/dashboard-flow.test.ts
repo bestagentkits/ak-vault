@@ -6,9 +6,9 @@
  * tenants apart.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { b64encode, createDeviceKeys, openItem, randomBytes, randomId, type MembershipEvent } from '@ak-vault/protocol';
+import { b64encode, createDeviceKeys, encodeJoin2Code, encodeJoinCode, nonceJCommit, openItem, parseJoin2Code, parseJoinCode, parseReveal2Code, randomBytes, randomId, type MembershipEvent } from '@ak-vault/protocol';
 import { ACCOUNT, FakeWorld, ISSUER, ORIGIN } from './helpers/fake-world.js';
-import { Browser, allByTestId, byTestId, settle } from './helpers/dashboard-page.js';
+import { Browser, allByTestId, answerJoin, byTestId, settle } from './helpers/dashboard-page.js';
 import { deviceIdOf } from '../src/keys/webcrypto-device-keys.js';
 import type { StoredDevice, WitnessedState } from '../src/keys/device-store.js';
 import type { DeviceKx } from '@ak-vault/protocol';
@@ -124,43 +124,108 @@ describe('clock skew', () => {
 });
 
 describe('enrollment', () => {
-  it('shows the same SAS as the owner device and lists the vault after approval', async () => {
+  it('uses committed codes by default: akj2- join, ako2- offer, akr2- reveal, the same SAS as the owner, then the vault', async () => {
     const world = new FakeWorld();
     world.ownerSet('github-token', SENTINEL);
     const b = new Browser(world);
-    const { page, sas, ownerSas } = await b.enroll();
+    const page = await b.signIn();
+    expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj2' });
+    expect(byTestId(page.root, 'join-form').textContent).toContain('akj2-');
+    expect(allByTestId(page.root, 'legacy-warning')).toEqual([]);
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    expect(joinCode.startsWith('akj2-')).toBe(true);
+    const nonceJ = b.devices.entries.get(ACCOUNT)!.nonceJ;
+    // The join carries only the commitment: the nonce stays private until the reveal.
+    expect(parseJoin2Code(joinCode).nonce_j_commit).toBe(nonceJCommit(nonceJ));
+    expect(joinCode).not.toContain(nonceJ);
+    expect(allByTestId(page.root, 'sas')).toEqual([]);
+    const { reveal, sas, ownerSas } = await answerJoin(world, page);
+    expect(reveal.startsWith('akr2-')).toBe(true);
+    expect(parseReveal2Code(reveal)).toEqual({ vault_id: world.vaultId, joiner: deviceIdOf(b.devices.entries.get(ACCOUNT)!.keys), nonce_j: nonceJ });
+    expect(page.controller.current()).toMatchObject({ kind: 'approve', form: 'akj2', reveal });
     expect(sas).toMatch(/^\d{6}$/);
     expect(sas).toBe(ownerSas);
+    world.approve2();
+    await page.controller.checkApproval();
     expect(page.controller.current().kind).toBe('vault');
     expect(names(page.root)).toEqual(['github-token']);
+    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(1);
+  });
+
+  it('keeps the enrollment code exchange off the network', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const page = await b.signIn();
+    const { joinCode, offer, reveal } = await answerJoin(world, page);
+    world.approve2();
+    await page.controller.checkApproval();
+    const nonceJ = parseReveal2Code(reveal).nonce_j;
+    for (const e of world.exchanges) {
+      for (const needle of [joinCode, offer, reveal, nonceJ]) expect(JSON.stringify(e)).not.toContain(needle);
+    }
   });
 
   it('keeps waiting while the owner has not approved, and refuses a device_add with another SAS', async () => {
     const world = new FakeWorld();
     const b = new Browser(world);
     const page = await b.signIn();
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
+    await answerJoin(world, page);
     await page.controller.checkApproval();
     expect(page.controller.current()).toMatchObject({ kind: 'approve', notice: { code: 'enroll_not_approved' } });
-    world.approve(joinCode, offer.nonceI, { wrongSas: true });
+    world.approve2({ wrongSas: true });
     await page.controller.checkApproval();
     expect(page.controller.current()).toMatchObject({ kind: 'approve', notice: { code: 'enroll_sas_mismatch' } });
   });
 
-  it('refuses an offer for another vault origin or another device', async () => {
+  it('refuses a device_add whose committed digest covers another origin or trust anchor, or that carries the uncommitted digest', async () => {
+    const cases = [{ origin: 'https://vault.other.test' }, { trustAnchor: new FakeWorld().owner.record.sign_pub }, { uncommittedDigest: true }];
+    for (const opts of cases) {
+      const world = new FakeWorld();
+      const page = await new Browser(world).signIn();
+      await answerJoin(world, page);
+      world.approve2(opts);
+      await page.controller.checkApproval();
+      expect(page.controller.current(), JSON.stringify(opts)).toMatchObject({ kind: 'approve', notice: { code: 'enroll_sas_mismatch' } });
+    }
+  });
+
+  it('accepts one offer per join: a second offer for the same commitment is ignored', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const tab2 = new Browser(world, { devices: b.devices });
+    const page = await b.signIn();
+    const other = await tab2.signIn();
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    expect(byTestId(other.root, 'join-code').textContent).toBe(joinCode);
+    const { sas, reveal } = await answerJoin(world, page);
+    const nonceI = b.devices.entries.get(ACCOUNT)!.enrollment!.nonceI;
+    await page.controller.submitOffer(world.offer2For(joinCode).code);
+    expect(page.controller.current()).toMatchObject({ kind: 'approve', sas, reveal });
+    // A second tab still showing the same join cannot accept another offer either.
+    await other.controller.submitOffer(world.offer2For(joinCode).code);
+    expect(other.controller.current()).toMatchObject({ kind: 'approve', sas, reveal });
+    expect(b.devices.entries.get(ACCOUNT)!.enrollment!.nonceI).toBe(nonceI);
+    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(1);
+  });
+
+  it('refuses another form\'s offer, another origin, another device and another commitment', async () => {
     const world = new FakeWorld();
     const b = new Browser(world);
     const page = await b.signIn();
     const joinCode = byTestId(page.root, 'join-code').textContent!;
-    await page.controller.submitOffer(world.offerFor(joinCode, { origin: 'https://vault.other.test' }).code);
+    const legacy = encodeJoinCode({ ...parseJoin2Code(joinCode), nonce_j: b64encode(randomBytes(16)) });
+    await page.controller.submitOffer(world.offerFor(legacy).code);
+    expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'enroll_form_mismatch' } });
+    await page.controller.submitOffer(world.offer2For(joinCode, { origin: 'https://vault.other.test' }).code);
     expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'enroll_code_invalid' } });
     const other = new FakeWorld();
-    await page.controller.submitOffer(other.offerFor(joinCode, { joiner: other.owner.record.device_id }).code);
+    await page.controller.submitOffer(other.offer2For(joinCode, { joiner: other.owner.record.device_id }).code);
+    expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'enroll_wrong_device' } });
+    await page.controller.submitOffer(world.offer2For(joinCode, { commit: nonceJCommit(b64encode(randomBytes(16))) }).code);
     expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'enroll_wrong_device' } });
     await page.controller.submitOffer('<script>alert(1)</script>');
     expect(page.controller.current()).toMatchObject({ kind: 'join', notice: { code: 'enroll_code_invalid' } });
+    expect(b.devices.entries.get(ACCOUNT)!).toMatchObject({ enrollment: null, attempts: 0 });
   });
 
   it('refuses a vault whose chain does not start at the offered trust anchor', async () => {
@@ -168,11 +233,90 @@ describe('enrollment', () => {
     const b = new Browser(world);
     const page = await b.signIn();
     const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode, { trustAnchor: new FakeWorld().owner.record.sign_pub });
-    await page.controller.submitOffer(offer.code);
-    world.approve(joinCode, offer.nonceI);
+    const anchor = new FakeWorld().owner.record.sign_pub;
+    await page.controller.submitOffer(world.offer2For(joinCode, { trustAnchor: anchor }).code);
+    world.takeReveal(byTestId(page.root, 'reveal-code').textContent!);
+    world.approve2({ trustAnchor: anchor });
     await page.controller.checkApproval();
     expect(page.controller.current()).toMatchObject({ kind: 'fatal', code: 'vault_verification_failed' });
+  });
+
+  it('falls back to the older akj1- codes only on request, with a fresh nonce, a visible warning and the uncommitted SAS', async () => {
+    const world = new FakeWorld();
+    world.ownerSet('github-token', SENTINEL);
+    const b = new Browser(world);
+    const page = await b.signIn();
+    const committedNonce = b.devices.entries.get(ACCOUNT)!.nonceJ;
+    byTestId(page.root, 'use-legacy-join').click();
+    await settle(() => expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj1' }));
+    expect(byTestId(page.root, 'join-form').textContent).toContain('akj1-');
+    expect(byTestId(page.root, 'join-form').textContent).not.toContain('akj2-');
+    expect(byTestId(page.root, 'legacy-warning')).toBeTruthy();
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    expect(joinCode.startsWith('akj1-')).toBe(true);
+    // The committed nonce is never published in an akj1- code.
+    expect(parseJoinCode(joinCode).nonce_j).not.toBe(committedNonce);
+    const offer = world.offerFor(joinCode);
+    await page.controller.submitOffer(world.offer2For(encodeJoin2Code({ ...parseJoinCode(joinCode), nonce_j_commit: nonceJCommit(b64encode(randomBytes(16))) })).code);
+    expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj1', notice: { code: 'enroll_form_mismatch' } });
+    await page.controller.submitOffer(offer.code);
+    expect(page.controller.current()).toMatchObject({ kind: 'approve', form: 'akj1', reveal: null });
+    expect(allByTestId(page.root, 'reveal-code')).toEqual([]);
+    expect(byTestId(page.root, 'sas').textContent!.replace(/\s/g, '')).toBe(offer.sas);
+    world.approve(joinCode, offer.nonceI);
+    await page.controller.checkApproval();
+    expect(page.controller.current().kind).toBe('vault');
+    expect(names(page.root)).toEqual(['github-token']);
+  });
+
+  it('switches back to committed codes with another fresh nonce', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const page = await b.signIn();
+    await page.controller.useJoinForm('akj1');
+    const legacyNonce = parseJoinCode(byTestId(page.root, 'join-code').textContent!).nonce_j;
+    byTestId(page.root, 'use-committed-join').click();
+    await settle(() => expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj2' }));
+    const device = b.devices.entries.get(ACCOUNT)!;
+    expect(device.joinForm).toBe('akj2');
+    expect(device.nonceJ).not.toBe(legacyNonce);
+  });
+
+  it('stops after three accepted offers without an approval, across reloads, until the person resumes', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    let page = await b.signIn();
+    for (let i = 1; i <= 3; i++) {
+      await answerJoin(world, page);
+      expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(i);
+      byTestId(page.root, 'restart-enroll').click();
+      await settle(() => expect(page.controller.current()).toMatchObject({ kind: 'join' }));
+    }
+    expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null, notice: { kind: 'error', code: 'enroll_attempts_exhausted' } });
+    expect(allByTestId(page.root, 'join-code')).toEqual([]);
+    await page.controller.useJoinForm('akj1');
+    expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null });
+    page = await b.signIn();
+    expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null, notice: { code: 'enroll_attempts_exhausted' } });
+    byTestId(page.root, 'resume-enroll').click();
+    await settle(() => expect(byTestId(page.root, 'join-code').textContent!.startsWith('akj1-')).toBe(true));
+    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(0);
+  });
+
+  it('never lowers the attempt count from a tab that started before the attempts', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const stale = new Browser(world, { devices: b.devices });
+    const page = await b.signIn();
+    const other = await stale.signIn();
+    for (let i = 0; i < 2; i++) {
+      await answerJoin(world, page);
+      await page.controller.restartEnrollment();
+    }
+    await other.controller.restartEnrollment('akj1');
+    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(2);
+    await other.controller.resumeEnrollment();
+    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(2);
   });
 
   it('keeps one device per account: another account never sees this one', async () => {
@@ -742,10 +886,8 @@ describe('vault', () => {
     expect(world.ownerWrite(id, 'rotated', 'c', { base: 2, ts: at + 2, meta }).status).toBe(200);
     const b = new Browser(world);
     const page = await b.signIn();
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
-    world.approve(joinCode, offer.nonceI, { omitEpochs: [1] });
+    await answerJoin(world, page);
+    world.approve2({ omitEpochs: [1] });
     await page.controller.checkApproval();
     expect(await page.controller.set('rotated', 'd')).toBe(true);
     const record = world.log.at(-1)!.record;
