@@ -8,6 +8,11 @@
  * The stored chain is never replayed in full: a document signed at the head is
  * checked against the cached, verified state (one signature), and one signed
  * below it against a replay of the stored prefix up to its `membership_seq`.
+ * That replay costs O(`membership_seq`) event signatures and runs before the
+ * document's own signature is checked (spec §3.6 order), so a forged document
+ * one below the head still costs close to a full replay. Only an authenticated
+ * human owner device (`sealkey.put` authorization), within its rate budget,
+ * reaches this path; threat model D2 records the cost.
  */
 import {
   checkSealKeyDocReplace,
