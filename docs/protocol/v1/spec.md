@@ -1044,6 +1044,13 @@ decision = {v:1, request_id, vault_id, requester, request_digest, decision, ttl_
   programs and variables may carry a secret at all stays the requesting device's local
   rule, applied before it publishes; the approver shows `path`, `hash` and `env` as the
   requester stated them.
+- **Displayed text.** `secret`, `project`, `purpose` and `reason` are well formed and hold no code point the profile text rules forbid
+  (§5.1), so the approver never reads text that renders as something else; `agent` is
+  printable ASCII. A subject that breaks this is `bad_request`, so the approver never
+  shows it and the request expires unanswered. Item names themselves need only be well
+  formed (1–4096, §3.6), so a secret whose name holds one of these code points can be
+  stored and used locally but cannot be requested remotely: the requester refuses to
+  seal the subject (`bad_request`). Rename it to request it.
 - `decision` is `deny`, `allow_once` or `allow_ttl`; `ttl_s` is present exactly for
   `allow_ttl`, within `60..max_ttl_s`, and `max_ttl_s` within `60..2592000`.
 - **Requester checks** (before writing any local grant): the decision parses, its
@@ -2652,3 +2659,14 @@ under an earlier revision does not verify and is reset rather than migrated.
   value in force. §10 now states that a second recovery `device_add` into a vault holding
   `devices_per_vault` + 1 devices is refused until the lost device is removed. No wire
   body or vector changes.
+- **2026-12 (issue #271):** approval subject text, narrowing: `secret`, `project`,
+  `purpose` and `reason` refuse the §5.1 forbidden code points, as `exec.path` already
+  does (§3.13). A subject sealed before this rule that holds one (a `reason` with a
+  newline, say) is now refused by an updated approver; requests live at most
+  `approval_request_ttl_s`, so only new requests are affected. Item names are not
+  narrowed: a secret whose name holds such a code point can no longer be requested
+  remotely until it is renamed. Vectors: `approval.json`
+  case `text_joiners` and the `secret_*`, `project_*`, `purpose_*`, `reason_*`
+  invalid cases, and `profile.json` `text_rules`, a table of every forbidden code point
+  and the allowed code points beside each range that both suites run through the
+  profile and approval subject validators; existing cases are unchanged.

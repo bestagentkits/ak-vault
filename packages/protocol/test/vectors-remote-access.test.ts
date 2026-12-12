@@ -18,6 +18,7 @@ import {
   nameIndexKey,
   nameTag,
   openSealedOp,
+  parseApprovalSubject,
   parseJoinCode,
   parseOfferCode,
   parseRelayFrame,
@@ -50,6 +51,7 @@ import {
   type SealedDrainContext,
 } from '../src/index.js';
 import { sealOpWithVectorValues } from '../src/sealed-op.js';
+import { hasForbiddenTextChar } from '../src/validate.js';
 import { sealWriteIntentWithVectorValues } from '../src/write-intent.js';
 import { ed25519 } from '@noble/curves/ed25519.js';
 import { expectCode, loadVector, named } from './helpers.js';
@@ -276,6 +278,32 @@ describe('profile.json', () => {
   it.each(named(v.invalid))('validateProfile refuses %s', (_n, c) => expectCode(() => validateProfile(c.profile), c.expect_error));
   it('accepts values at their limits', () => expect(validateProfile(v.valid_limits)).toEqual(v.valid_limits));
   it('carry-forward drops policy and profile spellings', () => expect(carryForwardMeta(v.carry_forward.meta)).toEqual(v.carry_forward.expect));
+
+  // One table pins the §5.1 set for profile text and displayed approval text.
+  const hex = (cp: number) => `U+${cp.toString(16).toUpperCase().padStart(4, '0')}`;
+  const textOf = (cp: number) => `a${String.fromCodePoint(cp)}b`;
+  const subjectWith = (key: string, text: string) => ({
+    secret: 'STRIPE_SECRET_KEY',
+    agent: 'claude-code',
+    fingerprint: `sha256:${'ab'.repeat(32)}`,
+    max_ttl_s: 3600,
+    [key]: text,
+  });
+  const SUBJECT_TEXT = ['secret', 'project', 'purpose', 'reason'];
+  const { by, at } = v.valid_limits.provider;
+  it.each((v.text_rules.forbidden as number[]).map((cp) => [hex(cp), cp]))('text rules refuse %s', (_n, cp) => {
+    const text = textOf(cp);
+    expect(hasForbiddenTextChar(text)).toBe(true);
+    expectCode(() => validateProfile({ description: { value: text, by, at, src: 'local' } }), 'bad_request');
+    for (const key of SUBJECT_TEXT) expectCode(() => parseApprovalSubject(subjectWith(key, text)), 'bad_request');
+  });
+  it.each((v.text_rules.allowed as number[]).map((cp) => [hex(cp), cp]))('text rules allow %s', (_n, cp) => {
+    const text = textOf(cp);
+    expect(hasForbiddenTextChar(text)).toBe(false);
+    const field = { value: text, by, at, src: 'local' };
+    expect(validateProfile({ description: field })).toEqual({ description: field });
+    for (const key of SUBJECT_TEXT) expect(parseApprovalSubject(subjectWith(key, text))[key as 'secret']).toBe(text);
+  });
 });
 
 describe('relay-frames.json', () => {

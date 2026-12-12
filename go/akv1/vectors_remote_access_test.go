@@ -3,6 +3,7 @@ package akv1
 import (
 	"bytes"
 	"encoding/hex"
+	"fmt"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -450,6 +451,58 @@ func checkProfile(t *testing.T, f *rec, n *counter) {
 	eqJSON(t, "carry_forward", CarryForwardMeta(cf.raw("meta").(map[string]any)), cf.raw("expect"))
 	cf.done()
 	n.add(2)
+	n.add(checkTextRules(t, f.obj("text_rules"), f.raw("valid_limits").(map[string]any)["provider"].(map[string]any)))
+}
+
+// checkTextRules runs every code point of the shared §5.1 table through the
+// rune predicate, profile text and each displayed approval subject field.
+func checkTextRules(t *testing.T, tr *rec, signer map[string]any) int {
+	t.Helper()
+	subjectWith := func(key, text string) map[string]any {
+		return map[string]any{
+			"secret": "STRIPE_SECRET_KEY", "agent": "claude-code", "max_ttl_s": int64(3600),
+			"fingerprint": "sha256:" + strings.Repeat("ab", 32), key: text,
+		}
+	}
+	count := 0
+	for _, list := range []string{"forbidden", "allowed"} {
+		forbidden := list == "forbidden"
+		for _, raw := range tr.list(list) {
+			cp, ok := raw.(int64)
+			if !ok {
+				t.Fatalf("text_rules.%s: expected integer code points", list)
+			}
+			r := rune(cp)
+			what := fmt.Sprintf("text_rules.%s[U+%04X]", list, cp)
+			text := "a" + string(r) + "b"
+			if isForbiddenProfileRune(r) != forbidden {
+				t.Errorf("%s: isForbiddenProfileRune = %v", what, !forbidden)
+			}
+			field := map[string]any{"value": text, "by": signer["by"], "at": signer["at"], "src": "local"}
+			_, err := ValidateProfile(map[string]any{"description": field})
+			checkTextRuleResult(t, what+" profile", forbidden, err)
+			for _, key := range []string{"secret", "project", "purpose", "reason"} {
+				got, err := ParseApprovalSubject(subjectWith(key, text))
+				checkTextRuleResult(t, what+" approval "+key, forbidden, err)
+				if err == nil {
+					eqJSON(t, what+" approval "+key, got.JSONValue().(map[string]any)[key], text)
+				}
+			}
+			count++
+		}
+	}
+	tr.done()
+	return count
+}
+
+func checkTextRuleResult(t *testing.T, what string, forbidden bool, err error) {
+	t.Helper()
+	switch {
+	case forbidden && CodeOf(err) != CodeBadRequest:
+		t.Errorf("%s: expected bad_request, got %v", what, err)
+	case !forbidden && err != nil:
+		t.Errorf("%s: unexpected error: %v", what, err)
+	}
 }
 
 func checkRelayFrames(t *testing.T, f *rec, n *counter) {

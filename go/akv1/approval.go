@@ -146,12 +146,26 @@ func approvalSubjectKey(vk []byte, requestID string) ([]byte, error) {
 	return hkdf32(vk, salt, []byte("akv1/approval-request")), nil
 }
 
+// approvalDisplayedText checks displayed subject text (spec §3.13): no code
+// point the §5.1 text rules forbid, so the approver never reads text that
+// renders as something else.
+func approvalDisplayedText(v any, what string, max int) (string, error) {
+	s, err := asString(v, what, max, 1)
+	if err != nil {
+		return "", err
+	}
+	if strings.IndexFunc(s, isForbiddenProfileRune) >= 0 {
+		return "", badRequest("%s contains a forbidden character", what)
+	}
+	return s, nil
+}
+
 func optionalApprovalText(obj map[string]any, key string, max int, what string) (string, error) {
 	v, ok := obj[key]
 	if !ok {
 		return "", nil
 	}
-	return asString(v, what+"."+key, max, 1)
+	return approvalDisplayedText(v, what+"."+key, max)
 }
 
 func parseApprovalExecScope(v any, what string) (ApprovalExecScope, error) {
@@ -163,11 +177,8 @@ func parseApprovalExecScope(v any, what string) (ApprovalExecScope, error) {
 		return ApprovalExecScope{}, err
 	}
 	var e ApprovalExecScope
-	if e.Path, err = asString(obj["path"], what+".path", MaxApprovalExecPath, 1); err != nil {
+	if e.Path, err = approvalDisplayedText(obj["path"], what+".path", MaxApprovalExecPath); err != nil {
 		return ApprovalExecScope{}, err
-	}
-	if strings.IndexFunc(e.Path, isForbiddenProfileRune) >= 0 {
-		return ApprovalExecScope{}, badRequest("%s.path contains a forbidden character", what)
 	}
 	if !approvalExecAbsolute.MatchString(e.Path) {
 		return ApprovalExecScope{}, badRequest("%s.path must be absolute", what)
@@ -204,7 +215,7 @@ func ParseApprovalSubject(v any) (ApprovalSubject, error) {
 	if !approvalFingerprint.MatchString(s.Fingerprint) {
 		return ApprovalSubject{}, badRequest("%s.fingerprint must be sha256:<64 hex>", what)
 	}
-	if s.Secret, err = asString(obj["secret"], what+".secret", MaxItemNameLength, 1); err != nil {
+	if s.Secret, err = approvalDisplayedText(obj["secret"], what+".secret", MaxItemNameLength); err != nil {
 		return ApprovalSubject{}, err
 	}
 	if s.Agent, err = asPrintableASCII(obj["agent"], what+".agent", 1, maxApprovalAgent); err != nil {

@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Access approvals (spec §3.13). A requesting device encrypts the subject (metadata only, never a value) under VK[key_epoch] and signs the request; an approving device of the same account signs a decision bound to the request digest. key = HKDF-SHA256(ikm=VK[e], salt=b64decode(request_id), info=utf8(\"akv1/approval-request\"), L=32) with VK[e] from seal-key.json seal_keys[].vk; aad = cjson({\"ctx\":\"akv1/approval-request\",\"vault_id\",\"request_id\",\"key_epoch\",\"requester\",\"ts\",\"expires_at\"}); ct = XChaCha20-Poly1305(key, n, cjson(subject), aad); sig = Ed25519 under context \"akv1/approval-request\" over the wire minus sig. digest = b64(SHA-256(cjson(request wire, sig included))). decision sig = Ed25519 under \"akv1/approval-decision\" over the decision minus sig. cases: sealApprovalRequest with the given nonce wire.n and request_id MUST reproduce wire byte for byte (Ed25519 is deterministic), openApprovalRequest MUST yield subject, and approvalRequestDigest MUST equal digest. openApprovalRequest order: parse (v or alg unknown: unsupported_version; exact keys, IDs, n 24 B, ct 16..16400 B, sig 64 B, expires_at > ts: bad_request); vault_id other than expected (bad_request); signature under the requester sign_pub (invalid_signature); AEAD (decrypt_failed); subject not canonical, unknown or missing keys, fingerprint not sha256:<64 hex>, max_ttl_s outside 60..2592000, empty optional text, exec not an object with exactly path (1..4096, absolute: \"/\", a drive letter then \":\" and a backslash or \"/\", or two backslashes; no code point the profile text rules forbid: U+0000..U+001F, U+007F..U+009F, U+061C, U+200B, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069, U+2028, U+2029, U+FEFF), hash (sha256:<64 hex>) and env (^[A-Za-z_][A-Za-z0-9_]*$, 1..128) (bad_request). decisions: signApprovalDecision on the wire of the case named request_case by approver alice-laptop at ts MUST reproduce decision byte for byte and verifyApprovalDecision(decision, that wire, {approver sign_pub, max_ttl_s 86400}) MUST accept it. verifyApprovalDecision order: parse (unsupported_version / bad_request; ttl_s present exactly for allow_ttl, 60..2592000); request_id, vault_id, requester or request_digest other than the request (bad_request); ts outside [request.ts, request.expires_at) (bad_request); ttl_s above max_ttl_s (bad_request); signature (invalid_signature). invalid: openApprovalRequest MUST fail with expect_error. decision_invalid: verifyApprovalDecision MUST fail with expect_error.",
+  "description": "Access approvals (spec §3.13). A requesting device encrypts the subject (metadata only, never a value) under VK[key_epoch] and signs the request; an approving device of the same account signs a decision bound to the request digest. key = HKDF-SHA256(ikm=VK[e], salt=b64decode(request_id), info=utf8(\"akv1/approval-request\"), L=32) with VK[e] from seal-key.json seal_keys[].vk; aad = cjson({\"ctx\":\"akv1/approval-request\",\"vault_id\",\"request_id\",\"key_epoch\",\"requester\",\"ts\",\"expires_at\"}); ct = XChaCha20-Poly1305(key, n, cjson(subject), aad); sig = Ed25519 under context \"akv1/approval-request\" over the wire minus sig. digest = b64(SHA-256(cjson(request wire, sig included))). decision sig = Ed25519 under \"akv1/approval-decision\" over the decision minus sig. cases: sealApprovalRequest with the given nonce wire.n and request_id MUST reproduce wire byte for byte (Ed25519 is deterministic), openApprovalRequest MUST yield subject, and approvalRequestDigest MUST equal digest. openApprovalRequest order: parse (v or alg unknown: unsupported_version; exact keys, IDs, n 24 B, ct 16..16400 B, sig 64 B, expires_at > ts: bad_request); vault_id other than expected (bad_request); signature under the requester sign_pub (invalid_signature); AEAD (decrypt_failed); subject not canonical, unknown or missing keys, fingerprint not sha256:<64 hex>, max_ttl_s outside 60..2592000, empty optional text, secret, project, purpose or reason holding a code point the profile text rules forbid (the set listed for exec.path below), exec not an object with exactly path (1..4096, absolute: \"/\", a drive letter then \":\" and a backslash or \"/\", or two backslashes; no code point the profile text rules forbid: U+0000..U+001F, U+007F..U+009F, U+061C, U+200B, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069, U+2028, U+2029, U+FEFF), hash (sha256:<64 hex>) and env (^[A-Za-z_][A-Za-z0-9_]*$, 1..128) (bad_request). decisions: signApprovalDecision on the wire of the case named request_case by approver alice-laptop at ts MUST reproduce decision byte for byte and verifyApprovalDecision(decision, that wire, {approver sign_pub, max_ttl_s 86400}) MUST accept it. verifyApprovalDecision order: parse (unsupported_version / bad_request; ttl_s present exactly for allow_ttl, 60..2592000); request_id, vault_id, requester or request_digest other than the request (bad_request); ts outside [request.ts, request.expires_at) (bad_request); ttl_s above max_ttl_s (bad_request); signature (invalid_signature). invalid: openApprovalRequest MUST fail with expect_error. decision_invalid: verifyApprovalDecision MUST fail with expect_error.",
   "devices": [
     {
       "name": "alice-phone",
@@ -151,6 +151,33 @@
         "sig": "SdRzzOOjH-2A3CRBv1J023qc2G0OdGrikxNPyDyCLMZKS4JNWx_0sa3f6dzHYiQjJM2vunj8hO6msUY-PuU8Cw"
       },
       "digest": "7tQ9bYdvGr9Len1zAeXxpi4RLC4ZYO_VUsKKOj4mYl4"
+    },
+    {
+      "name": "text_joiners",
+      "key_epoch": 3,
+      "subject": {
+        "secret": "A",
+        "agent": "codex",
+        "fingerprint": "sha256:abababababababababababababababababababababababababababababababab",
+        "purpose": "می‌خواهم",
+        "reason": "family 👨‍👩‍👧",
+        "max_ttl_s": 60
+      },
+      "plaintext": "{\"agent\":\"codex\",\"fingerprint\":\"sha256:abababababababababababababababababababababababababababababababab\",\"max_ttl_s\":60,\"purpose\":\"می‌خواهم\",\"reason\":\"family 👨‍👩‍👧\",\"secret\":\"A\"}",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "request_id": "ZcsAV9SzubI3gaNIToBeQg",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "PD5Myfz44_ETGfgnpGnvc3uP8SZNNvLv",
+        "ct": "gK3WVnXrBz8w7fdntZarhrqM1itq2_m8SO0Xto7diLzYVde09Cg7Bv0GqGKMqg9iFHQc7lsT1F-QNSMbKiPtdXlpaLu46XjNX8Bzkm16Rtf9y5a30j_UPo-eJeoq1JcqcmqaS611RBOcvYihfUTahqdC9Jgo1n2RNou_tTxZR2S7f2fTmGG-fYX83vUaKpVWVNI-tF7KKXMC4bd2HghaDCnk9ROToKSCjY9El4zfsMsVpKK1GxZlH4Z-G58ZxP8iJsZyo8x3e54ei0PGvmX507SXJJdACpYJ",
+        "sig": "NzuQgFYzSWlV66HONJggcdPQ2pVbIgpynP1BTXLPi6jufgU-f7gTKasCnOnkKVZoFbdT0jynZUT_GONrYKfCAw"
+      },
+      "digest": "FuEqWztGBYYcG2T6wvJW3CMw0SVIyyYMTCVr66dejIY"
     },
     {
       "name": "exec_windows",
@@ -805,6 +832,266 @@
         "n": "RgvkNkOXbxMneAD8sgG0GKdxvrSade0I",
         "ct": "slx7calYF7MhDRn6VcLDUFODXdDCWs3sKbga1Z0fj_ZDHcrrczkhgvxzi_7BtMDcOTgb_uqYfAxvMkyLDrkeMSoPsUEvAlSGqMMQ1ywX7C9NPriGzYxbB2BvQvnyycXVLQh9Q0fAnLhxaCcEAfS25rFI7lNvIupdLq5qWVyH8zjC4b3_XioECQbbLBaupZrUhqL6hr63JwZxRUIIcTdUEDw5mUO8TA",
         "sig": "MgOGRkGAd9oRLUSJAvMXmrtMzvsfiNwZ3ovQaRKGiWrNPieGNz_slK8gHZN0avc3zKOQgkb6njUN_EBSZpbfCQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "secret_bidi",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "7-Zh42unm39GqoEP25hrBJREfliKeD-R",
+        "ct": "GfQCDj0GtOpOPpX8tFoVQoqqK44tGGfOm1Du6S2q6huhSC9slyKdj8nNQALYsWcCstGAK5MtKnffhwMkOu7gOwj8k58nVGH_uzK2Jw7FR_xrK0VHPTSlk78N1iJuLP3jndeVGq6VCGA_70ibRala4KjV7bVLDK57lN9FnQZKGxoKsrwf-QR1CgUp3l1FNq0qyHSthxo",
+        "sig": "65v9sbV4hchNpRMEstJfb9EjZFAZt4lIFWunIddtH8OJrqZQccI2YDkhys0FPSrmiQR_4Wm_0PYlSXtVuye3Dg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "secret_c1",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "mm8Sd8aT4r_4sWmYVhqn441jpV0CgYnl",
+        "ct": "pF6V8bV39mtbbvdroGf8hmAn0WQSU1MY-5YBmbq3C4A9NBb5KM7pyugjSLZytuiDfeQma4XWtDGoJqIovc2qIG7aUO4piYxk83uEs9gqu1wUUhwFCB0t6gMF7iEeXbTuxq2JX4j7flyCeDQky7MFhkkyfJDZuFwpGwnqa7Qth5vWZ2UuwY9tOAdSARhF0oypa11szg",
+        "sig": "GZHU8a2BytPAemAfu3wGbU2KhslFm7cQ7vdhnKd40lROV2yLYZLVuAlDwJYsGM7e8LvpbrLJx6VD0EPA8u17BA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "secret_zero_width",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "Gl4GF2i0TWP8IZASGYu1yQfLscYuF117",
+        "ct": "8EMk8p3sYN6fvOzd998rBVm6V3MtwVR2ajthfHNuhEbTae51RSPN-0Fqib_IQKPWuc1WiDUE_LxUpEOzAXHgb0pyxMt5BFDNO_v7LpdmPpqZ3sTxVGbOjB82I_LGsZShaCMyA3u8FUJEaDOSeQN3v0zBcpCwz-ueM0NKCT6vgRR6KQiFQMyf3pcOv9rx5huhWSZneiY",
+        "sig": "CvGCuWmoNimeaz_c_V-kBTL7Ln6AMZBtQF81ayDfun_366N-Czb3NzbR4PUBzGvQQIMk9GUK3aYLj58xQRFSAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "project_bidi",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "5rVyELJGphVx8BiL7EJl717ppBOahL1e",
+        "ct": "5wh6Q0Q4SfwMXJoW_qgpmWUfeBp9WSJsXZVcpZY2i7HOc_t33QjaKer_25hB3eHNcW1UUA158lyHBPSC6Sw7NNic1xlts33zw1GorujLQgtEYAZYTPvY7SXcBVam6g1Wfxq-uEnao6wVMviqPKkJy-0y8Y3Vq8BlIt6wR4JexipWKznHuqU1nqmQG-lhBgwUqm4b3dugvLUnWqfGX_vCJ3Fhkg",
+        "sig": "MK1GTNwvJdxLkCYPsaFmbQ7poVDmNcQ7NT1W2r4ZPb9mHUlZVIqC86d0Wxcghme2Xww1jhPrds2_b6GaDRuVDA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "project_c1",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "6lxeFymiMvVfZ7f4w31uTCGgdCpwFi1v",
+        "ct": "4zcN2CaDeJn1JFZGtl8K1cSn3pTGQa4gf3qkjWq_GavJMV7lrctAhAhyT_YJqqUespbEBwBxO1vXYTphBC3ZLmZRTa66CuEGXDhsnOhfp7eGdzzkzlcD64pRb5ADlHsvC1S_wp5N3wA32NlPP3OSsvj5Wzm-ken0dvNKZsxAVj8latiSqWOUuR86iSxqeghKeXU2fSUH5ULml8EFKv6rUkSE",
+        "sig": "EexfjQKyRD53CwNCY6XFYjwm-oRg5ZGsFqqabLQ8RyiE1kD22j5s9gFeNayUKgMj2C9t2RRJTkEEqaCQUa1LBw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "project_zero_width",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "JVPFsa1YRIfxFJRXOLnqBheV-90Nqb0S",
+        "ct": "MZTsCajSN4gqVor3TZvSTAYv6gdE2CzLdpIwo_JgSHoRlGv2X_XDJnmjYVT1QjDOcb4CQZckILimMuvmb4A06mty84qLHNq--4Wt_4qPs0nDklZ5dqr0pVuRhtRrWPR9BnC585DFYy3GZm16w8arkvxwtjaG4Obli2pvyMLnpDETmDQFEjWWRXAerXBEZWGPN5Ecx_A6rzi8_AS8HgP_DzK6ew",
+        "sig": "sOMfUCWVvLQzLD-qDoEZmEASpDZtDH7t-V6OXkAAgDsrbV1t_00-lrVlOuN9wIuh2iuVQ8eVOhO5rUPYknJpAQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "purpose_bidi",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "zLRVxKfU_YD0OneSKz4jl2jVJmkHmyLK",
+        "ct": "JrardymQkB2rDS5i9jXUZAtYzVo0DUbBpD0PDB4MpeCilZBQSgdcbv74su0mVxAMQK0Dw84ERSeeD2eUUXxR2tbYGBpGXDAZmjCHvOSxAu9NsyeUoh59X8oZGL_aP3D5NaiuGpSRvIXgstTmB-YWfXFFqjNWUMcCJfY5JExb9bCJMU573-AMIk0D557n0F-CnzkOtURW8KmMS7rR-CUi_a8t8A",
+        "sig": "in5SH50TaKsVrI7rl8RETMiz12NzR2xvUhUnrlhIhw18IgYZWCNKRDhCXWQD5yP3igpWK_Ik-RbT6r5Pzuh6Cw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "purpose_c1",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "cwe6XsVeiTsmO3OJsJy_ZBKc9BkEyCf-",
+        "ct": "LTz_zduBU25E5qGRTeISObUvhJk9umYNgJdE2suuwm5chI-sB7F-lMhXs5PHhQc6D-t-f7pf6O-bAwE3VoErnhNuI8KJEy39lc8yJjCEu89qVZHCmRNjvxD6famkBkhG_B5izzQVxTmUg0EMVTXHd3r2JHvfbza-anx-imXoYfStTpmYkjNVxtS97TQJ6Q648mhfGDZZlSvUkfR0ewOMduTd",
+        "sig": "WFK5gLr36EiPtydLi2MmlH07rwGyRpQEsRFa-O0DMbs8Z1mMLmpPbztA7XVB-1msIcFTFVgT5yABOJ50tCVBBQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "purpose_zero_width",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "nkuoRAStepTG5xPNp0EzskL1mGwM3wPJ",
+        "ct": "hXniOWdGzl5nWuQeZbBv1zsIqASzvOKfgwrqL6nZr4LB8FzYib_eTq4m1MPLs1_df8AjYWiZsB31dn0fdKTS-hxo2FOjRPNQAe2lUGN6lOeZkNTNSTb0PF-VKkTq0zrTjTxZvnR57Eq8DIqwb8J9LOCli6Ml2KS4_qh1cSSZ95o8DRl5JkQVHlnU8gSqkS0nm13BxFIuyykP9flMGcbHsPHH4Q",
+        "sig": "2gtO11n7WALcMrDKwesDTKXeaFl32cICciknQLplOJzir-susEsZdZI8B8oX3WLntV2HsE0nRMI5mL7rpH14Cg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "reason_bidi",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "_QEUXgOAlVoafNAQU9H3vl02X-R1624N",
+        "ct": "1XOEWThN5gPSmb3djGNlBKWYiVNmw1ms2itT7V39wRCyyHUDriJ2uIUfFbFGxysd0yMJuc1EHMqPEwxDx68NkmUj-JnUzTCmUA73OEbyHkHy2wzOXtMKxPC616Wlm1iH7MMSibOndcXjHWVO-zJ72az_0DUCeWLCVGQX-L-hMbfAQ-ERzZ_UFzrqQsLKnlL8LkNVPcZWMGI1pslIGl_n_EXT",
+        "sig": "uoTxky5A0T0qDhirNTqeFbn7EleT7Y58H9mMN4RLd8KBA3W0DtAwg0RD5bSib3uLGvGF8g_6ldcSO-QC1XlbDg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "reason_c1",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "poWrwCkDyl9EH-ZLfhdHCJuOlxX291Zw",
+        "ct": "5ZdzUnGtLQjb30g8XQvOxoBNbg5o9wUoCKL_nA6SnAGhlOhgnfWUCW8peim98-jETNiPTi53L5fVTPO3vQ7gyZQmD3SH5_5lfzyk9XeYBi2p91afVuLvYMWmVZNzsnkhfAk2buVPfMlsjRWvt2Rx4qO2BExvFeKBAhhvqcDYXFpy2R_9kvNnYVYnnZeNrChQq7cOepsQyDt101g2OIgbjR8",
+        "sig": "aq6ka055bJXffdeDooV1ukVZa2cjzTXzE3AE8QSssSBNPKQnmxlf9biA9eNqUHz51fQs1ienJChMuWeWZdomAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "reason_zero_width",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "acw57-4YqC_a4JNQpPdxHv8kV5hSv3Hf",
+        "ct": "P97YIdAm7eVGGeVsaMw1nTXBzj2_tMsieyhsuPox0pP4_i5LJXVPaWLiOfFb8F5LbHZ1b6YkdmAgBPYQrBsDK9UuS3GlE7ya1eGBNv1_85wYi6XCKkT97mtqM9VRTMkRmO9mskrCB8vE7TC-wnS_JeE9nI2q5AJtUhO3lilqmaetvPp3P662lXHJUMr-nNe4pXHIKTotX1d0WossWFU_TIlG",
+        "sig": "pr-3Y7qcW23GwTgHM6D6LD0r4_nMF7UIjXSPTdDrl0_DRw8wObSfXxWym7NcGwlhZz7UXI-GJBrdoXstJ4bIAw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "reason_newline",
+      "open_with_epoch": 3,
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "requester_device": "alice-phone",
+      "wire": {
+        "v": 1,
+        "alg": "xc20p",
+        "request_id": "Bado1r9Q3I_onMEJ00dkEA",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "key_epoch": 3,
+        "requester": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767232800000,
+        "expires_at": 1767233700000,
+        "n": "XoTng89gt0O5XaEBdCIa8EVUid9mEaSk",
+        "ct": "EbtUWOq9MEdDQ-u1WNxnxB1mL9d0TPGVvZkjm8F86ajwrctUdTwwfrqvj9R3ahjMAM4eFQZxev09qk_tbgSjFoPb1U9Mzeo_B5tDYRt-MoKitLmMqNOilhfPVTFD6gHlaP68X3G3ITlqYzy_gyuBBariiW1kJdKY1nq6yXHZePDB6jr8CXwb2P2pHVAOYGz-UB5V1OWGs7e-x7lwh7hwuXIv0apPfnv1N1FXYf1EbA",
+        "sig": "YeYNdA5t8t2VEmJB4rVZ6frfj0filYJ02pNjAmjPuGzzRizJ7YxNkFC7jk63k9KurXAnKq3I_VFWohg0iThMCg"
       },
       "expect_error": "bad_request"
     },

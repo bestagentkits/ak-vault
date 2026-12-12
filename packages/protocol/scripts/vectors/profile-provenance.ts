@@ -9,7 +9,31 @@ import {
   type ProfileOrigin,
   type ProfileRecordContext,
 } from '../../src/index.js';
+import { hasForbiddenTextChar } from '../../src/validate.js';
 import { alicePhone, BASE_TS, bobLaptop, carolPhone, negative } from './fixtures.js';
+
+// The §5.1 forbidden set, every range at both ends, and the code points right
+// beside each range that stay allowed. Profile text and the displayed approval
+// subject text (§3.13) share this set, so both suites run every entry through
+// both validators.
+const FORBIDDEN_CODE_POINTS = [
+  0x0000, 0x0009, 0x000a, 0x000d, 0x001f, 0x007f, 0x0085, 0x009f, 0x061c, 0x200b, 0x200e, 0x200f, 0x202a, 0x202b, 0x202c,
+  0x202d, 0x202e, 0x2066, 0x2067, 0x2068, 0x2069, 0x2028, 0x2029, 0xfeff,
+];
+const ALLOWED_CODE_POINTS = [
+  0x0020, 0x007e, 0x00a0, 0x00ad, 0x061b, 0x061d, 0x200a, 0x200c, 0x200d, 0x2010, 0x2027, 0x202f, 0x2060, 0x2065, 0x206a,
+  0xfefe, 0xff00, 0x1f600,
+];
+
+function textRules(): { forbidden: number[]; allowed: number[] } {
+  for (const cp of FORBIDDEN_CODE_POINTS) {
+    if (!hasForbiddenTextChar(String.fromCodePoint(cp))) throw new Error(`text_rules: U+${cp.toString(16)} is not forbidden`);
+  }
+  for (const cp of ALLOWED_CODE_POINTS) {
+    if (hasForbiddenTextChar(String.fromCodePoint(cp))) throw new Error(`text_rules: U+${cp.toString(16)} is forbidden`);
+  }
+  return { forbidden: FORBIDDEN_CODE_POINTS, allowed: ALLOWED_CODE_POINTS };
+}
 
 const ALICE = alicePhone.record.device_id;
 const BOB = bobLaptop.record.device_id;
@@ -96,7 +120,8 @@ export function profileVectors(): Record<string, unknown> {
       'Item profile and provenance (spec §5.1). validateProfile(profile) refuses an unknown key, a field object other than exactly {value, by, at, src}, a wrong type, an unknown src (local, import), kind or sensitivity, and a broken text rule (1..limit code points; no U+0000-001F, U+007F-009F, U+061C, U+200B, U+200E, U+200F, U+202A-202E, U+2066-2069, U+2028, U+2029, U+FEFF; ZWNJ U+200C and ZWJ U+200D are allowed) or list rule (1..32 items of 1..64 code points, no comma, no duplicate) with bad_request. ' +
       'checkProfileProvenance(prev, next, record, {self_device_id?, prev_origins?}): prev is the validated profile at record.base_revision ({} for a create or a tombstone base), or null when not held (a create is always checked against {}). For each field of next: prev holds the key with an equal value (cjson of value) -> the field MUST be byte-identical to prev (same by, at, src); otherwise by MUST equal record.author and at MUST equal record.ts. A breaking field is dropped (dropped, key order); with prev null every field is kept. origins are transitive: a kept field shows its src only when by = self_device_id and prev was held (or the record is a create) and either the field is new or changed and record.author = self_device_id, or the field is unchanged and prev_origins[key] equals its src (prev_origins: the origins this check returned when the device accepted prev); every other field, and every field when prev is null, is "sync". cases MUST yield expect exactly. ' +
       'chains replay consecutive revisions as one device (self_device_id) sees them: step 0 uses start.prev and start.prev_origins; each later step uses the previous step expect.profile and expect.origins; every step MUST yield its expect exactly. ' +
-      'carry_forward: carryForwardMeta(meta) drops kind, item_ids, policy, profile and any key that, lowercased with "_", "-" and "." removed, equals a profile key with "_" removed; it MUST yield expect. Payload meta keys are already [a-z0-9_]+ (cjson), so in practice the fold catches spellings such as whentouse and usagehosts; the "-" and "." folds are defensive.',
+      'carry_forward: carryForwardMeta(meta) drops kind, item_ids, policy, profile and any key that, lowercased with "_", "-" and "." removed, equals a profile key with "_" removed; it MUST yield expect. Payload meta keys are already [a-z0-9_]+ (cjson), so in practice the fold catches spellings such as whentouse and usagehosts; the "-" and "." folds are defensive. ' +
+      'text_rules pins the forbidden set as code point numbers: for every code point c in forbidden, the text "a" + c + "b" MUST be refused with bad_request as a profile description and as each displayed approval subject field (secret, project, purpose, reason; spec §3.13); for every c in allowed it MUST be accepted in both places. allowed lists the code points right beside each forbidden range.',
     cases,
     chains,
     invalid: [
@@ -131,5 +156,6 @@ export function profileVectors(): Record<string, unknown> {
       environment: f('\u{1f469}\u200d\u{1f4bb}'), expires_at: f('2028-02-29T23:59:59Z'),
     }),
     carry_forward: { meta, expect: carryForwardMeta(meta) },
+    text_rules: textRules(),
   };
 }
