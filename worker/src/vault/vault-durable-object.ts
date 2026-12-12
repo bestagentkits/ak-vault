@@ -447,7 +447,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const body = auth.body!;
     switch (req.op) {
       case 'genesis':
-        return handleGenesis(this.sql, this.membership, body, auth.state);
+        return handleGenesis(this.sql, this.membership, body, auth.next!);
       case 'membership.post':
         return handleMembershipPost(this.sql, this.membership, req.vaultId, body, auth.next ?? this.membership.verifyAppend(body['event']), {
           refuseLegacyRoleSet: refuseLegacyRoleSet(this.env),
