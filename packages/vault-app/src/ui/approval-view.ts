@@ -2,6 +2,8 @@
  * Access-approval screen (spec §3.13): one of the person's devices waits to use a
  * secret. Every field shown came out of the request this browser verified and
  * opened; the agent's reason is the agent's own words and is labelled as such.
+ * An exec-scope request (`ak secrets run`) also names the program, by path and
+ * hash, and the environment variable; an allow answers only that program and variable.
  * No secret value is involved: the answer is a signed allow or deny.
  */
 import type { AppController, Screen } from '../app-controller.js';
@@ -30,6 +32,9 @@ export function approvalScreen(c: AppController, s: ApprovalScreen, top: HTMLEle
       h('dt', {}, ['Secret']), h('dd', { class: 'name', 'data-testid': 'approval-secret' }, [r.secret]),
       ...row('Agent', r.agent, 'approval-agent'),
       ...row('Agent fingerprint', r.fingerprint, 'approval-fingerprint'),
+      ...row('Program', r.exec?.path ?? null, 'approval-exec-path'),
+      ...row('Program hash', r.exec?.hash ?? null, 'approval-exec-hash'),
+      ...row('Delivered in variable', r.exec?.env ?? null, 'approval-exec-env'),
       ...row('Project', r.project, 'approval-project'),
       ...row('Purpose', r.purpose, 'approval-purpose'),
       ...row("Agent's reason (its own words, unverified)", r.reason, 'approval-reason'),
