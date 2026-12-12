@@ -46,9 +46,9 @@ export function handleProtectedResourceMetadata(request: Request, env: MetadataE
  * was presented and refused adds `error="invalid_token"` (RFC 6750 §3.1); a request
  * without one gets the bare challenge, with no error code.
  */
-export function bearerChallenge(env: Pick<Env, 'VAULT_AUDIENCE'>, tokenPresented = false, scope: McpScope = 'vault-mcp:read'): string {
+export function bearerChallenge(env: Pick<Env, 'VAULT_AUDIENCE'>, tokenPresented = false, scopes: readonly McpScope[] = ['vault-mcp:read']): string {
   const error = tokenPresented ? 'error="invalid_token", ' : '';
-  return `Bearer ${error}resource_metadata="${resourceMetadataUrl(env)}", scope="${scope}"`;
+  return `Bearer ${error}resource_metadata="${resourceMetadataUrl(env)}", scope="${scopes.join(' ')}"`;
 }
 
 /** Challenge for a valid token whose scopes do not cover the call (RFC 6750 §3.1). */

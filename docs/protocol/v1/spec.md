@@ -2020,10 +2020,12 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   `WWW-Authenticate: Bearer` header carrying `resource_metadata`, plus
   `error="invalid_token"` when a bearer token was presented and refused.
   Tool descriptors advertise their required OAuth scope in `securitySchemes` and its
-  `_meta` mirror. A 401 for a recognized mirrored tool call hints that tool's scope;
-  discovery defaults to read. A valid token missing the tool scope receives 403 with
-  `error.required_scope` and a Bearer challenge covering existing scopes plus the
-  required scope. The device still checks its own exec grants.
+  `_meta` mirror. A 401 for a recognized mirrored tool call hints `vault-mcp:read`
+  plus that tool's scope, so a client that requests exactly the hinted scopes can
+  still list and search; discovery and unknown tools hint read alone. A valid token
+  missing the tool scope receives 403 `forbidden` with `error.required_scope` (§10)
+  and a Bearer challenge covering the token's existing scopes plus the required
+  scope. The device still checks its own exec grants.
 - **Protocol.** MCP revision 2026-07-28, stateless: POST only (other methods `405`),
   `server/discover`, no `Mcp-Session-Id`. A 2026-07-28 request names its version in
   `MCP-Protocol-Version`; an unsupported value answers `400` `-32022` with the
@@ -2132,6 +2134,10 @@ recovery `device_add` may add one more, so a rekey of every device fits
 are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`).
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 `rekey_required`.
+
+The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
+carries `error.required_scope`, the public scope name the tool needs (one of the PRM
+`scopes_supported`, §9.8); no other error carries it.
 
 Remote access adds three codes, returned by the MCP endpoint as tool errors (§9.8)
 and, except `device_timeout` on the input-request `POST`, never as the HTTP status of

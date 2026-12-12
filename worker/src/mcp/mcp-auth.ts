@@ -21,12 +21,15 @@ export type McpAuthResult = { ok: true; claims: McpClaims } | { ok: false; respo
 
 function unauthorized(request: Request, env: Env, tokenPresented: boolean): Response {
   // Modern clients mirror the method and tool in headers. Use only a known
-  // tool's declared scope as a consent hint; dispatch still verifies the token.
+  // tool's declared scope as a consent hint, always next to read so a client that
+  // asks for exactly the hinted scopes can still list and search afterwards;
+  // dispatch still verifies the token.
   const name = request.headers.get('Mcp-Method') === 'tools/call' ? (decodeHeaderValue(request.headers.get('Mcp-Name') ?? '') ?? '') : '';
   const relay = relayToolOf(name);
   const local = localToolOf(name);
   const scope = relay ? scopeOf(relay) : local ? localScopeOf(local) : 'vault-mcp:read';
-  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': bearerChallenge(env, tokenPresented, scope) } })));
+  const scopes = [...new Set<McpScope>(['vault-mcp:read', scope])];
+  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': bearerChallenge(env, tokenPresented, scopes) } })));
 }
 
 /** Whether the `Authorization` header carries a bearer token (the form `bearerToken` reads). */
