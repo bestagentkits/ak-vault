@@ -13,7 +13,7 @@ import { cjsonBytes } from './canonical-json.js';
 import { fail } from './errors.js';
 import { hkdf32 } from './hkdf.js';
 import { verifyMembershipChain } from './membership-log.js';
-import type { VerifyChainOptions } from './membership-types.js';
+import type { MembershipState, VerifyChainOptions } from './membership-types.js';
 import { SIGN_CONTEXT, kxKeyPairFromSecret, signObject, verifyObject, type KeyPair } from './signing.js';
 import { asB64, asId, asInt, asObject, checkVersion, exactKeys } from './validate.js';
 
@@ -100,15 +100,41 @@ export function verifySealKeyDoc(value: unknown, chain: readonly unknown[], opts
   const anchor = opts.trustedAnchor === undefined ? {} : { trustedAnchor: opts.trustedAnchor };
   const witnessed = opts.witnessedCheckpoint === undefined ? {} : { witnessedCheckpoint: opts.witnessedCheckpoint };
   const head = verifyMembershipChain(chain, { vaultId: opts.vaultId, ...anchor, ...witnessed });
-  if (doc.membership_seq > head.seq) fail('bad_request', 'seal-key document is ahead of the verified chain');
   // The prefix of a verified chain is itself a verified chain; the witnessed checkpoint applies only to the full chain.
-  const at = doc.membership_seq === head.seq ? head : verifyMembershipChain(chain.slice(0, doc.membership_seq + 1), { vaultId: opts.vaultId, ...anchor });
+  return checkSealKeyDocAt(doc, head, (seq) => verifyMembershipChain(chain.slice(0, seq + 1), { vaultId: opts.vaultId, ...anchor }), opts.vk);
+}
+
+/**
+ * The same checks as {@link verifySealKeyDoc}, in the same order, for a verifier
+ * that already holds `head`, the verified state at its chain head (a server's
+ * cached state), instead of a chain to replay. `stateAt(seq)` must return the
+ * verified state at `seq` (below `head.seq`), derived under the same vault and
+ * anchor as `head`; it is called only for a document signed below the head, so a
+ * document at the head costs one signature check.
+ */
+export function verifySealKeyDocAgainstState(
+  value: unknown,
+  head: MembershipState,
+  stateAt: (seq: number) => MembershipState,
+  opts: Pick<VerifySealKeyDocOptions, 'vaultId' | 'vk'>,
+): SealKeyDoc {
+  const doc = parseSealKeyDoc(value);
+  if (doc.vault_id !== opts.vaultId) fail('bad_request', 'seal-key document belongs to another vault');
+  if (head.vault_id !== opts.vaultId) fail('bad_request', 'membership state belongs to another vault');
+  return checkSealKeyDocAt(doc, head, stateAt, opts.vk);
+}
+
+/** Steps 3 to 6 of spec §3.6 against the verified head state. */
+function checkSealKeyDocAt(doc: SealKeyDoc, head: MembershipState, stateAt: (seq: number) => MembershipState, vk: Uint8Array | undefined): SealKeyDoc {
+  if (doc.membership_seq > head.seq) fail('bad_request', 'seal-key document is ahead of the verified chain');
+  const at = doc.membership_seq === head.seq ? head : stateAt(doc.membership_seq);
+  if (at.seq !== doc.membership_seq) fail('bad_request', 'membership state is not at the document membership_seq');
   if (doc.key_epoch !== at.key_epoch) fail('bad_request', 'seal-key document key_epoch does not match the chain');
   const author = at.devices.find((d) => d.device_id === doc.author);
   if (!author || author.kind !== 'human' || author.role !== 'owner') fail('forbidden', 'seal-key document author is not an owner device');
   verifyObject(SIGN_CONTEXT.sealKey, doc, author.sign_pub);
-  if (opts.vk !== undefined) {
-    const expected = deriveSealKeyPair(opts.vk, doc.vault_id, doc.key_epoch).publicKey;
+  if (vk !== undefined) {
+    const expected = deriveSealKeyPair(vk, doc.vault_id, doc.key_epoch).publicKey;
     if (!bytesEqual(expected, b64decode(doc.seal_pub))) fail('forbidden', 'seal_pub does not match the vault key');
   }
   return doc;

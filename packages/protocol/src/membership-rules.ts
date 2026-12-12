@@ -38,7 +38,7 @@ export class ReplayState {
   readonly removals: DeviceRemoval[] = [];
   readonly roleChanges: RoleChange[] = [];
   /** Whether a fenced `role_set` was replayed; a legacy one after it is refused. */
-  private fencedRoleSet = false;
+  fencedRoleSet = false;
   /** Every recovery author ID the chain has ever trusted (genesis and each recovery_rotate). */
   readonly recoveryAuthors = new Set<string>();
 
@@ -216,6 +216,33 @@ export class ReplayState {
         return;
       }
     }
+  }
+
+  /**
+   * Rebuild the replay state a verified chain ended in from its snapshot and the
+   * two facts a snapshot omits (see `MembershipResumePoint`). The caller has
+   * validated `state` with `parseMembershipResumePoint`.
+   */
+  static fromSnapshot(state: MembershipState, recoveryAuthors: readonly string[], fencedRoleSet: boolean): ReplayState {
+    const r = new ReplayState();
+    r.vaultKind = state.vault_kind;
+    r.ownerAccount = state.owner_account;
+    r.trustAnchor = state.trust_anchor;
+    r.recoverySignPub = state.recovery_sign_pub;
+    r.recoveryAuthor = state.recovery_author;
+    r.keyEpoch = state.key_epoch;
+    // This order keeps the minified dashboard bundle clear of a secret-scan false positive.
+    r.wrapsDigest = state.wraps_digest;
+    r.rekeyRequired = state.rekey_required;
+    for (const id of state.needs_rotate) r.needsRotate.add(id);
+    for (const m of state.members) r.members.set(m.account, m.role);
+    for (const d of state.devices) r.devices.set(d.device_id, { ...d });
+    for (const id of state.removed_device_ids) r.removed.add(id);
+    for (const x of state.removals) r.removals.push({ ...x });
+    for (const c of state.role_changes) r.roleChanges.push({ ...c });
+    for (const id of recoveryAuthors) r.recoveryAuthors.add(id);
+    r.fencedRoleSet = fencedRoleSet;
+    return r;
   }
 
   snapshot(vaultId: string, seq: number, head: string): MembershipState {

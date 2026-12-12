@@ -1198,6 +1198,28 @@ wrong `prev`, non-sequential `seq`, author not an owner at that point, a removed
 device reappearing without a fresh `device_add`, `key_epoch` decreasing, or any wrap
 whose `rcpt` is not a current member device (**injected recipient**).
 
+**Resuming verification.** A verifier MAY resume from a chain it has already
+verified instead of replaying from genesis. This is an implementation optimisation,
+not a different rule set: for every chain and every split point, resuming MUST
+accept exactly the chains full replay accepts, derive the identical state, and
+reject with the same error code (vectors: `membership-resume.json`). A **resume
+point** is `{"state":<the derived state>,"recovery_authors":[<every recovery author
+ID the chain has trusted, sorted>],"fenced_role_set":<whether the chain holds a
+fenced role_set>}`: the derived state plus the two facts later events depend on that
+the state does not list. The verifier binds the point to `head`, its own hash of the
+last event it stored, and refuses (`bad_request`) a malformed point, a list out of
+canonical order, an internally inconsistent point (`membership_epoch ≠ seq`,
+`recovery_author ≠ kid(recovery_sign_pub)`, a device whose role differs from its
+account's, a removed device still current, a removal or role change after `seq`,
+`recovery_authors` without the current recovery author, `fenced_role_set` false
+beside a fenced role change) and `state.head ≠ head`. It then verifies each new event
+with every rule above, starting at `seq + 1` with `prev = head`, so an append costs
+one signature check whatever the chain's length. A point carries no signature: it is
+only as trustworthy as the storage it was kept in. A verifier resumes only from a
+point it derived itself, never from one a server or a peer supplied, and replays from
+genesis when it has none, or when the one it has does not describe its stored head.
+A witnessed-checkpoint comparison below the point needs the full chain.
+
 ## 5. Records, revisions, conflicts and tombstones
 
 ```json

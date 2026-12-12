@@ -2,6 +2,7 @@
 import { canonicalJsonVectors, kidVectors, aeadVectors } from './primitives.js';
 import { itemVectors, passwordWrapVectors, recoveryWrapVectors, x25519WrapVectors } from './item-and-wraps.js';
 import { membershipVectors } from './membership.js';
+import { membershipResumeVectors } from './membership-resume.js';
 import { recordVectors } from './records.js';
 import { auditVectors, checkpointVectors } from './checkpoints-audit.js';
 import { policyVectors, proofVectors } from './policy-proof.js';
@@ -33,6 +34,7 @@ const BUILDERS: Record<string, () => Record<string, unknown>> = {
   'wrap-password.json': passwordWrapVectors,
   'wrap-recovery.json': recoveryWrapVectors,
   'membership.json': membershipVectors,
+  'membership-resume.json': membershipResumeVectors,
   'records.json': recordVectors,
   'checkpoints.json': checkpointVectors,
   'audit.json': auditVectors,

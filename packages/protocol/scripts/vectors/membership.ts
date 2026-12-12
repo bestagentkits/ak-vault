@@ -60,7 +60,7 @@ const genesisShared: ChainStep = {
   type: 'genesis', ...by(alicePhone),
   body: { vault_kind: 'shared', owner_account: 'acct_alice', recovery_sign_pub: recoverySignPub, devices: [rec(alicePhone), rec(aliceLaptop)], wraps_digest: digestOf('shared/0') },
 };
-const SHARED: ChainStep[] = [
+export const SHARED: ChainStep[] = [
   genesisShared,
   { type: 'member_add', ...by(alicePhone), body: { account: 'acct_bob', role: 'editor', devices: [rec(bobLaptop)], wraps_digest: digestOf('shared/1') } },
   { type: 'member_add', ...by(alicePhone), body: { account: 'acct_carol', role: 'reader', devices: [rec(carolPhone)], wraps_digest: digestOf('shared/2') } },
