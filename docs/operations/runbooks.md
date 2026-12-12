@@ -611,3 +611,19 @@ query above is the minimum and the owner runs it.
 
 Stop any local `wrangler dev` or test processes you started, and remove local
 `.wrangler/` state you created, when a task ends.
+
+### Cloud relay sign-in and scope recovery
+
+A successful metadata search proves read access and relay connectivity. Requesting
+access and running a command require `vault-mcp:use`. If reconnection repeats,
+inspect the tool descriptor, the 403 Bearer challenge and `error.required_scope`.
+Verify that the new authorization includes the requested scope. A subsequent
+`pending_approval` comes from the device; use `ak secrets approve` there.
+
+Install the [AgentKit CLI](https://github.com/bestagentkits/agentkit/blob/main/INSTALL.md) on a fresh executor and use its absolute path if it is outside PATH. Check `ak secrets remote run --help`, then sign the executor in
+with `ak secrets remote login`. An online relay and an MCP connector sign-in
+are separate from the executor's CLI session. The executor needs HTTPS access
+to the configured issuer (default `agentkit.best`) for discovery and device
+authorization, and to the resource (default `vault.agentkit.best`) for MCP.
+A proxy CONNECT refusal before discovery requires an executor egress change.
+Only record the failure stage, HTTP status and scope names when diagnosing it.

@@ -216,10 +216,15 @@ const LOCAL_DEFINITIONS: Record<LocalTool, Omit<ToolDefinition, 'name'>> = {
   },
 };
 
+function descriptor(tool: string, definition: Omit<ToolDefinition, 'name'>, scope: McpScope) {
+  const securitySchemes = [{ type: 'oauth2', scopes: [scope] }];
+  return { name: MCP_TOOL_PREFIX + tool, ...definition, securitySchemes, _meta: { securitySchemes } };
+}
+
 /** Tool definitions for `tools/list`, in a fixed order. */
 export const TOOL_DEFINITIONS: readonly ToolDefinition[] = [
-  ...MCP_RELAY_TOOLS.map((tool) => ({ name: `${MCP_TOOL_PREFIX}${tool}`, ...DEFINITIONS[tool] })),
-  ...LOCAL_TOOLS.map((tool) => ({ name: `${MCP_TOOL_PREFIX}${tool}`, ...LOCAL_DEFINITIONS[tool] })),
+  ...MCP_RELAY_TOOLS.map((tool) => descriptor(tool, DEFINITIONS[tool], scopeOf(tool))),
+  ...LOCAL_TOOLS.map((tool) => descriptor(tool, LOCAL_DEFINITIONS[tool], localScopeOf(tool))),
 ];
 
 /** The Worker-local tool an MCP tool name maps to, or null. */

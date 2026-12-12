@@ -72,6 +72,17 @@ describe('401 challenge', () => {
     expectChallenge(await modern(null, 'server/discover', {}, { headers: { Authorization: 'Bearer ' } }));
   });
 
+  it('preserves the advertised tool scope during reauthentication and defaults unknown names to read', async () => {
+    for (const [name, scope] of [['secrets_run', 'use'], ['secrets_request', 'use'], ['secrets_prepare_write', 'write'], ['unknown', 'read']]) {
+      const res = await modern('expired', 'tools/call', { name, arguments: {} });
+      expectChallenge(res, INVALID_TOKEN.replace('vault-mcp:read', `vault-mcp:${scope}`));
+    }
+    const encoded = await modern('expired', 'tools/call', { name: 'secrets_run', arguments: {} }, {
+      headers: { 'Mcp-Name': `=?base64?${btoa('secrets_run')}?=` },
+    });
+    expectChallenge(encoded, INVALID_TOKEN.replace('vault-mcp:read', 'vault-mcp:use'));
+  });
+
   it('an invalid, expired, wrongly-typed or revoked bearer token adds error="invalid_token" (RFC 6750 §3.1)', async () => {
     const now = Math.floor(Date.now() / 1000);
     expectChallenge(await modern('not.a.jwt', 'server/discover'), INVALID_TOKEN);

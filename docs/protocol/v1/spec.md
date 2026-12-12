@@ -2019,6 +2019,11 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   metadata path is served. A missing or invalid token answers `401` with a
   `WWW-Authenticate: Bearer` header carrying `resource_metadata`, plus
   `error="invalid_token"` when a bearer token was presented and refused.
+  Tool descriptors advertise their required OAuth scope in `securitySchemes` and its
+  `_meta` mirror. A 401 for a recognized mirrored tool call hints that tool's scope;
+  discovery defaults to read. A valid token missing the tool scope receives 403 with
+  `error.required_scope` and a Bearer challenge covering existing scopes plus the
+  required scope. The device still checks its own exec grants.
 - **Protocol.** MCP revision 2026-07-28, stateless: POST only (other methods `405`),
   `server/discover`, no `Mcp-Session-Id`. A 2026-07-28 request names its version in
   `MCP-Protocol-Version`; an unsupported value answers `400` `-32022` with the

@@ -6,7 +6,7 @@
 import { describe, expect, it } from 'vitest';
 import { type JsonObject } from '@ak-vault/protocol';
 import { guardResult } from '../src/mcp/tool-dispatch.js';
-import { answerNext, callTool, mintMcpToken, structured } from './helpers/mcp-client.js';
+import { answerNext, callTool, legacy, mintMcpToken, modern, structured } from './helpers/mcp-client.js';
 import { readyRelay } from './helpers/relay-client.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 
@@ -37,6 +37,35 @@ const CASES: Case[] = [
 ];
 
 describe('MCP tools over the relay', () => {
+  for (const [revision, send] of [['modern', modern], ['legacy', legacy]] as const) {
+    it(`advertises the scope needed before a ${revision} client reconnects for use`, async () => {
+      const fx = await VaultFixture.create();
+      const read = await mintMcpToken({ sub: fx.owner.account, scope: 'vault-mcp:read' });
+      const listed = await send(read, 'tools/list');
+      for (const c of CASES) {
+        const tool = listed.json.result.tools.find((entry: { name: string }) => entry.name === `secrets_${c.tool}`);
+        const scheme = [{ type: 'oauth2', scopes: [c.scope] }];
+        expect(tool.securitySchemes).toEqual(scheme);
+        expect(tool._meta.securitySchemes).toEqual(scheme);
+      }
+      const args = { argv: ['fixture-version'], env: [{ var: 'K', name: 'K' }] };
+      const call = (token: string) => send(token, 'tools/call', { name: 'secrets_run', arguments: args });
+      const denied = await call(read);
+      expect(denied.status).toBe(403);
+      expect(denied.json.error.required_scope).toBe('vault-mcp:use');
+      expect(denied.headers.get('WWW-Authenticate')).toContain('scope="vault-mcp:read vault-mcp:use"');
+      const conn = await readyRelay(fx.owner, [fx.vaultId]);
+      try {
+        const upgraded = await mintMcpToken({ sub: fx.owner.account, scope: 'vault-mcp:read vault-mcp:use' });
+        const pending = call(upgraded);
+        await answerNext(conn, () => ({ ok: false, code: 'pending_approval' }));
+        expect((await pending).json.result.structuredContent.code).toBe('pending_approval');
+      } finally {
+        conn.close();
+      }
+    });
+  }
+
   for (const c of CASES) {
     it(`secrets_${c.tool} relays to the online device and returns its verified result`, async () => {
       const fx = await VaultFixture.create();

@@ -13,12 +13,20 @@ import { bearerCredential, bearerToken, verifyMcpToken, type McpClaims } from '.
 import type { Env } from '../env.js';
 import { ApiError, errorResult, toApiError } from '../http/errors.js';
 import { resultResponse } from '../http/responses.js';
+import { decodeHeaderValue } from './protocol-version.js';
+import { localScopeOf, localToolOf, relayToolOf, scopeOf } from './tools.js';
 import { bearerChallenge, insufficientScopeChallenge } from './protected-resource-metadata.js';
 
 export type McpAuthResult = { ok: true; claims: McpClaims } | { ok: false; response: Response };
 
-function unauthorized(env: Env, tokenPresented: boolean): Response {
-  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': bearerChallenge(env, tokenPresented) } })));
+function unauthorized(request: Request, env: Env, tokenPresented: boolean): Response {
+  // Modern clients mirror the method and tool in headers. Use only a known
+  // tool's declared scope as a consent hint; dispatch still verifies the token.
+  const name = request.headers.get('Mcp-Method') === 'tools/call' ? (decodeHeaderValue(request.headers.get('Mcp-Name') ?? '') ?? '') : '';
+  const relay = relayToolOf(name);
+  const local = localToolOf(name);
+  const scope = relay ? scopeOf(relay) : local ? localScopeOf(local) : 'vault-mcp:read';
+  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': bearerChallenge(env, tokenPresented, scope) } })));
 }
 
 /** Whether the `Authorization` header carries a bearer token (the form `bearerToken` reads). */
@@ -30,14 +38,14 @@ function bearerPresented(request: Request): boolean {
 export async function authenticateMcp(request: Request, env: Env): Promise<McpAuthResult> {
   const presented = bearerPresented(request);
   // Tokens travel only in the Authorization header (PRM `bearer_methods_supported`).
-  if (new URL(request.url).searchParams.has('access_token')) return { ok: false, response: unauthorized(env, presented) };
+  if (new URL(request.url).searchParams.has('access_token')) return { ok: false, response: unauthorized(request, env, presented) };
   let claims: McpClaims;
   try {
     claims = await verifyMcpToken(bearerToken(request), env);
     await assertGrantNotRevoked(env, { sub: claims.sub, sid: claims.sid, iat: claims.iat });
   } catch (err) {
     const apiError = toApiError(err);
-    if (apiError.status === 401) return { ok: false, response: unauthorized(env, presented) };
+    if (apiError.status === 401) return { ok: false, response: unauthorized(request, env, presented) };
     return { ok: false, response: resultResponse(errorResult(apiError)) };
   }
   return { ok: true, claims };
@@ -55,6 +63,6 @@ export function hasScope(claims: McpClaims, scope: McpScope): boolean {
 export function insufficientScope(env: Env, claims: McpClaims, needed: McpScope): Response {
   const scopes = [...new Set<McpScope>([...claims.scope, needed])];
   return resultResponse(
-    errorResult(new ApiError('forbidden', { message: 'the token scopes do not cover this tool', headers: { 'WWW-Authenticate': insufficientScopeChallenge(env, scopes) } })),
+    errorResult(new ApiError('forbidden', { message: `Reconnect with ${needed} consent and retry this tool.`, extra: { required_scope: needed }, headers: { 'WWW-Authenticate': insufficientScopeChallenge(env, scopes) } })),
   );
 }
