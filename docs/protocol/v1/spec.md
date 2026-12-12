@@ -1552,7 +1552,11 @@ Field formats: `item_id`, `subject_device_id` and `sealed_id` are opaque IDs (§
 `revision` is a safe integer `>= 1`; `field` is one of the profile keys (§5.1);
 `account` is a string of 1 to 256 UTF-16 code units (as in §4); `role` and
 `previous_role` are `owner`, `editor` or `reader`; `subject_device_ids` holds at most
-256 opaque IDs in strictly ascending byte order (so none repeats); `client_id` is 1 to
+256 opaque IDs in strictly ascending byte order (so none repeats). That 256 is a
+protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
+`devices_per_vault` (§10) plus the recovery enrollment slot, so raising
+`devices_per_vault` past 255 is a protocol change that raises it too (the Worker test
+`vault-storage-limits` asserts the bound holds); `client_id` is 1 to
 256 bytes of printable ASCII (0x20–0x7E, as in §3.6); `tool` is a relay tool (§9.7);
 `outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
 `duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
@@ -1579,6 +1583,10 @@ event from another writer is an unknown type to the CLI, which keeps its envelop
 The browser dashboard writes `rotation_started`, `rotation_vault_written`,
 `rotation_revoked`, `rotation_paused`, `rotation_resumed`, `rotation_failed`,
 `rotation_cancelled` and `rotation_cleared`, each carrying `item_id` only.
+These `rotation_*` names are therefore taken: they MUST NOT be added to the
+defined-types table with a different field set, and a writer MUST NOT emit them
+with another meaning. Defining one later means adopting the dashboard's shape
+(`item_id` only).
 
 A writer that does not use this envelope (for example `action` in place of `type`,
 or no `v`) makes a CLI device refuse the chain and stop appending audit entries

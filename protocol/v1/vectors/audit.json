@@ -1895,8 +1895,8 @@
           "known": true,
           "fields": {
             "account": "acct_carol",
-            "role": "reader",
-            "previous_role": "editor"
+            "previous_role": "editor",
+            "role": "reader"
           }
         }
       },
@@ -1965,9 +1965,9 @@
           "ts": 1767225600000,
           "known": true,
           "fields": {
+            "field": "rotate_url",
             "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
-            "revision": 3,
-            "field": "rotate_url"
+            "revision": 3
           }
         }
       },
@@ -1988,9 +1988,9 @@
           "ts": 1767225600000,
           "known": true,
           "fields": {
-            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
             "client_id": "mcp-client/ci runner",
-            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
           }
         }
       },
@@ -2010,8 +2010,8 @@
           "ts": 1767225600000,
           "known": true,
           "fields": {
-            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
-            "client_id": "mcp-client/ci runner"
+            "client_id": "mcp-client/ci runner",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
           }
         }
       },
@@ -2033,8 +2033,8 @@
           "known": true,
           "fields": {
             "client_id": "mcp-client/ci runner",
-            "tool": "run",
-            "outcome": "ok"
+            "outcome": "ok",
+            "tool": "run"
           }
         }
       },
@@ -2054,8 +2054,8 @@
           "ts": 1767225600000,
           "known": true,
           "fields": {
-            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
-            "client_id": "mcp-client/ci runner"
+            "client_id": "mcp-client/ci runner",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
           }
         }
       },
@@ -2098,8 +2098,8 @@
           "known": true,
           "fields": {
             "client_id": "mcp-client/ci runner",
-            "tool": "request_input",
-            "outcome": "pending_approval"
+            "outcome": "pending_approval",
+            "tool": "request_input"
           }
         }
       },
@@ -2142,8 +2142,8 @@
           "known": true,
           "fields": {
             "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
-            "role": "reader",
-            "previous_role": "editor"
+            "previous_role": "editor",
+            "role": "reader"
           }
         }
       },
@@ -2163,8 +2163,8 @@
           "ts": 1767225600000,
           "known": true,
           "fields": {
-            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
-            "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+            "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
           }
         }
       },

@@ -106,8 +106,10 @@ export function parseAuditEvent(value: unknown, what = 'audit event'): AuditEven
   const optional = schema.optional ?? {};
   exactKeys(obj, [...ENVELOPE_KEYS, ...Object.keys(schema.required)], what, Object.keys(optional));
   const fields: Record<string, unknown> = {};
-  for (const [key, check] of Object.entries({ ...schema.required, ...optional })) {
-    if (Object.prototype.hasOwnProperty.call(obj, key)) fields[key] = check(obj[key], `${what}.${key}`);
+  // Check fields in sorted key order, as the Go reader does, so both report the same field.
+  const checks: Record<string, FieldCheck> = { ...schema.required, ...optional };
+  for (const key of Object.keys(checks).sort()) {
+    if (Object.prototype.hasOwnProperty.call(obj, key)) fields[key] = checks[key]!(obj[key], `${what}.${key}`);
   }
   return { ...env, known: true, fields };
 }
