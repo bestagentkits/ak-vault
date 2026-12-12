@@ -1031,8 +1031,10 @@ decision = {v:1, request_id, vault_id, requester, request_digest, decision, ttl_
 - `exec` is present exactly when the device asks for an **exec scope**: the value is
   to be delivered only in the environment variable `env` of the program at `path` whose
   content hash is `hash` (`ak secrets run`). `path` is the program's absolute path as the
-  requesting device pinned it (1–4096 code units, well formed, no U+0000–U+001F or
-  U+007F, starting with `/`, a drive letter followed by `:` and `\` or `/`, or two
+  requesting device pinned it (1–4096 code units, well formed, no code point the
+  profile text rules forbid (§5.1: controls, bidi marks, embeddings, overrides and
+  isolates, the zero-width space, line and paragraph separators, the byte order mark),
+  so the approver is never shown a path that renders as something else, starting with `/`, a drive letter followed by `:` and `\` or `/`, or two
   backslashes); `hash` is `sha256:<64 lowercase hex>`; `env` matches
   `^[A-Za-z_][A-Za-z0-9_]*$` and is 1–128 bytes. `exec` has exactly these keys: an
   unknown one (a later delivery mode, say) is `bad_request`, so a device that does not
@@ -2510,4 +2512,5 @@ under an earlier revision does not verify and is reset rather than migrated.
   `ak secrets run`'s exec scope can be answered from another device. Existing subjects,
   wires and vectors are unchanged; a device that predates `exec` refuses such a subject
   as `bad_request` (fail closed) and never shows or answers it. Vectors: `approval.json`
-  cases `exec`, `exec_windows` and the `exec_*` invalid cases.
+  cases `exec`, `exec_windows`, the `allow_once_exec` decision and the `exec_*` invalid
+  cases. Each `decisions` entry names the case it answers in `request_case`.

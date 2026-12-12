@@ -67,6 +67,22 @@ export function asWellFormed(value: string, what: string): string {
   return value;
 }
 
+// C0, DEL, C1, the Arabic letter mark, zero-width space, LRM/RLM, bidi
+// embeddings/overrides/isolates, line and paragraph separators, and the byte
+// order mark (zero-width no-break space). ZWNJ and ZWJ (U+200C, U+200D) are
+// allowed: Persian and Indic text and emoji sequences need them.
+const FORBIDDEN_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200b\u200e\u200f\u202a-\u202e\u2066-\u2069\u2028\u2029\ufeff]/;
+
+/**
+ * Whether displayed text holds a code point the text rules forbid (spec §5.1): a
+ * control, a bidi mark, embedding, override or isolate, the zero-width space, a line
+ * or paragraph separator, or the byte order mark, any of which can make text render
+ * as something other than what it is.
+ */
+export function hasForbiddenTextChar(value: string): boolean {
+  return FORBIDDEN_TEXT.test(value);
+}
+
 export function asEnum<T extends string>(value: unknown, allowed: readonly T[], what: string): T {
   if (typeof value !== 'string' || !(allowed as readonly string[]).includes(value)) fail('bad_request', `${what} has an unsupported value`);
   return value as T;

@@ -29,7 +29,7 @@ import { fail } from './errors.js';
 import { hkdf32 } from './hkdf.js';
 import { MAX_ITEM_NAME } from './sealed-op.js';
 import { SIGN_CONTEXT, signObject, verifyObject } from './signing.js';
-import { asB64, asEnum, asId, asInt, asObject, asPrintableAscii, asString, asWellFormed, checkVersion, exactKeys } from './validate.js';
+import { asB64, asEnum, asId, asInt, asObject, asPrintableAscii, asString, asWellFormed, checkVersion, exactKeys, hasForbiddenTextChar } from './validate.js';
 
 export const APPROVAL_ALG = 'xc20p' as const;
 export const APPROVAL_DECISIONS = ['deny', 'allow_once', 'allow_ttl'] as const;
@@ -48,7 +48,6 @@ const FINGERPRINT = /^sha256:[0-9a-f]{64}$/;
 const EXEC_ENV = /^[A-Za-z_][A-Za-z0-9_]*$/;
 /** Absolute: POSIX `/…`, a Windows drive `C:\…` or `C:/…`, or a UNC path (two backslashes). */
 const EXEC_ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
-const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
 const INFO = utf8Encode('akv1/approval-request');
 
 /**
@@ -57,7 +56,7 @@ const INFO = utf8Encode('akv1/approval-request');
  * without answers only the ordinary scope; neither stands in for the other.
  */
 export interface ApprovalExecScope {
-  /** The program's absolute path, symlinks resolved, as the requesting device pinned it. */
+  /** The program's absolute path as the requesting device pinned it. */
   path: string;
   /** `sha256:<hex>` of the program's content. */
   hash: string;
@@ -126,7 +125,7 @@ function parseExecScope(value: unknown, what: string): ApprovalExecScope {
   const obj = asObject(value, what);
   exactKeys(obj, ['path', 'hash', 'env'], what);
   const path = asWellFormed(asString(obj['path'], `${what}.path`, MAX_APPROVAL_EXEC_PATH, 1), `${what}.path`);
-  if (CONTROL_CHAR.test(path)) fail('bad_request', `${what}.path contains a control character`);
+  if (hasForbiddenTextChar(path)) fail('bad_request', `${what}.path contains a forbidden character`);
   if (!EXEC_ABSOLUTE_PATH.test(path)) fail('bad_request', `${what}.path must be absolute`);
   const hash = asPrintableAscii(obj['hash'], `${what}.hash`, 71, 71);
   if (!FINGERPRINT.test(hash)) fail('bad_request', `${what}.hash must be sha256:<64 hex>`);

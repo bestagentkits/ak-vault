@@ -166,8 +166,8 @@ func parseApprovalExecScope(v any, what string) (ApprovalExecScope, error) {
 	if e.Path, err = asString(obj["path"], what+".path", MaxApprovalExecPath, 1); err != nil {
 		return ApprovalExecScope{}, err
 	}
-	if strings.IndexFunc(e.Path, func(r rune) bool { return r < 0x20 || r == 0x7f }) >= 0 {
-		return ApprovalExecScope{}, badRequest("%s.path contains a control character", what)
+	if strings.IndexFunc(e.Path, isForbiddenProfileRune) >= 0 {
+		return ApprovalExecScope{}, badRequest("%s.path contains a forbidden character", what)
 	}
 	if !approvalExecAbsolute.MatchString(e.Path) {
 		return ApprovalExecScope{}, badRequest("%s.path must be absolute", what)
