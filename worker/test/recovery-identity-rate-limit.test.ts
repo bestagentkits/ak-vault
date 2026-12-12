@@ -54,9 +54,12 @@ afterEach(async () => {
   // Run each vault's idle flush alarm now, past its due time, so it saves the session and
   // none is left to fire later: an alarm still running when Vitest closes the file's RPC
   // is an uncaught exception, and the runtime-log guard fails the run on it.
-  vi.setSystemTime(Date.now() + IDLE_FLUSH_MS);
-  for (const vaultId of vaults.splice(0)) await runDurableObjectAlarm(stubFor(vaultId));
-  vi.useRealTimers();
+  try {
+    vi.setSystemTime(Date.now() + IDLE_FLUSH_MS);
+    for (const vaultId of vaults.splice(0)) await runDurableObjectAlarm(stubFor(vaultId));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 describe('recovery-identity rate limit per account', () => {
