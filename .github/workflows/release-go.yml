@@ -1,0 +1,120 @@
+# Publishes a GitHub release for each go/vX.Y.Z module tag. A pushed tag releases
+# itself; a manual run releases one named tag, or every go/v* tag that has no
+# release yet (the backfill). Releases are pre-releases while sync is not GA
+# (docs/status.md). Uses only the built-in token; no third-party actions.
+name: Release Go module
+
+on:
+  push:
+    tags: ['go/v*']
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 'Tag to release (go/vX.Y.Z). Leave empty to release every go/v* tag that has no release.'
+        required: false
+        default: ''
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-go
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Publish releases
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Create missing releases
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          SERVER_URL: ${{ github.server_url }}
+          EVENT_NAME: ${{ github.event_name }}
+          PUSHED_TAG: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          pattern='^go/v[0-9]+\.[0-9]+\.[0-9]+$'
+          repo_url="$SERVER_URL/$GH_REPO"
+
+          # Every release tag, oldest first; used to find each tag's predecessor.
+          mapfile -t all_tags < <(git tag --list 'go/v*' --sort=v:refname | grep -E "$pattern" || true)
+
+          if [ "$EVENT_NAME" = "push" ]; then
+            requested="$PUSHED_TAG"
+          else
+            requested="$INPUT_TAG"
+          fi
+
+          if [ -n "$requested" ]; then
+            if ! printf '%s\n' "$requested" | grep -Eq "$pattern"; then
+              echo "::error::Tag must match go/vX.Y.Z; refusing to release it."
+              exit 1
+            fi
+            if ! git rev-parse -q --verify "refs/tags/$requested" >/dev/null; then
+              echo "::error::Tag $requested does not exist in this repository."
+              exit 1
+            fi
+            targets=("$requested")
+          else
+            targets=("${all_tags[@]}")
+          fi
+
+          # Fail closed: if the release list cannot be read, create nothing.
+          existing="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
+
+          created=0
+          for tag in "${targets[@]}"; do
+            if printf '%s\n' "$existing" | grep -Fxq -- "$tag"; then
+              echo "$tag already has a release; skipping."
+              continue
+            fi
+
+            prev=""
+            for t in "${all_tags[@]}"; do
+              [ "$t" = "$tag" ] && break
+              prev="$t"
+            done
+
+            version="${tag#go/}"
+            notes="$RUNNER_TEMP/notes-$version.md"
+            {
+              echo "**Pre-release.** Sync is not generally available and is not recommended for production credentials. See [status]($repo_url/blob/main/docs/status.md) and the [release gates]($repo_url/blob/main/docs/security/release-gates.md)."
+              echo
+              echo '```sh'
+              echo "go get github.com/bestagentkits/ak-vault/go@$version"
+              echo '```'
+              echo
+              if [ -n "$prev" ]; then
+                echo "## Changes under go/ since $prev"
+                range="$prev..$tag"
+              else
+                echo "## Changes under go/"
+                range="$tag"
+              fi
+              echo
+              changes="$(git log --no-merges --format='- %h %s' "$range" -- go/)"
+              if [ -n "$changes" ]; then
+                printf '%s\n' "$changes"
+              else
+                echo "- No commits touched go/ in this range."
+              fi
+              if [ -n "$prev" ]; then
+                echo
+                echo "Full diff: $repo_url/compare/$prev...$tag"
+              fi
+            } > "$notes"
+
+            gh release create "$tag" --verify-tag --prerelease --latest=false \
+              --title "$tag" --notes-file "$notes"
+            created=$((created + 1))
+          done
+
+          echo "Created $created release(s)."
