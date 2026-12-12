@@ -74,101 +74,131 @@ func NextMembershipEvent(state MembershipState, typ string, ts int64, author str
 // non-shared vaults, untrusted anchor (forbidden); key_epoch decreasing, chain
 // behind or forked from the witnessed checkpoint (rollback).
 func VerifyMembershipChain(events []any, opts VerifyChainOptions) (MembershipState, error) {
-	if len(events) > 1_000_000 {
-		return MembershipState{}, badRequest("membership events must be an array of at most 1000000 entries")
+	tail, err := replayMembershipChain(events, opts)
+	if err != nil {
+		return MembershipState{}, err
 	}
-	if len(events) == 0 {
-		return MembershipState{}, badRequest("membership chain is empty")
-	}
-	r := newReplayState()
-	hashes := make([]string, 0, len(events))
-	vaultID := ""
-	for i, raw := range events {
-		e, err := parseMembershipEventAs(raw, "membership event "+strconv.Itoa(i))
-		if err != nil {
-			return MembershipState{}, err
-		}
-		if err := checkChainLink(e, i, &vaultID, hashes, opts); err != nil {
-			return MembershipState{}, err
-		}
-		if i == 0 {
-			if e.Type != EventGenesis {
-				return MembershipState{}, badRequest("chain must start with genesis")
-			}
-			if e.KeyEpoch != 1 {
-				return MembershipState{}, badRequest("genesis key_epoch must be 1")
-			}
-			author, err := r.applyGenesis(e.Body, e.Author)
-			if err != nil {
-				return MembershipState{}, err
-			}
-			if opts.TrustedAnchor != "" && opts.TrustedAnchor != author.SignPub {
-				return MembershipState{}, newErr(CodeForbidden, "genesis author is not the trusted anchor")
-			}
-			if err := VerifyObject(ContextMembership, e, author.SignPub); err != nil {
-				return MembershipState{}, err
-			}
-		} else {
-			if e.KeyEpoch < r.keyEpoch {
-				return MembershipState{}, newErr(CodeRollback, "key_epoch decreased")
-			}
-			if e.Type != EventRekey && e.KeyEpoch != r.keyEpoch {
-				return MembershipState{}, badRequest("key_epoch changes only on rekey")
-			}
-			key, err := r.authorKey(e)
-			if err != nil {
-				return MembershipState{}, err
-			}
-			if err := VerifyObject(ContextMembership, e, key); err != nil {
-				return MembershipState{}, err
-			}
-			if err := r.apply(e); err != nil {
-				return MembershipState{}, err
-			}
-		}
-		h, err := MembershipEventHash(e)
-		if err != nil {
-			return MembershipState{}, err
-		}
-		hashes = append(hashes, h)
-	}
-	if w := opts.Witnessed; w != nil {
-		if w.VaultID != "" && w.VaultID != vaultID {
-			return MembershipState{}, badRequest("checkpoint belongs to another vault")
-		}
-		if w.MembershipSeq < 0 || w.MembershipSeq >= int64(len(hashes)) {
-			return MembershipState{}, newErr(CodeRollback, "membership chain is behind the witnessed checkpoint")
-		}
-		if hashes[w.MembershipSeq] != w.MembershipHead {
-			return MembershipState{}, newErr(CodeRollback, "membership chain forks from the witnessed checkpoint")
-		}
-	}
-	last := int64(len(events) - 1)
-	return r.snapshot(vaultID, last, hashes[last]), nil
+	return tail.replay.snapshot(tail.vaultID, tail.seq, tail.head), nil
 }
 
-// checkChainLink enforces vault, seq, prev and membership_epoch linkage of event i.
-func checkChainLink(e MembershipEvent, i int, vaultID *string, hashes []string, opts VerifyChainOptions) error {
-	if i == 0 {
-		*vaultID = e.VaultID
-		if opts.VaultID != "" && opts.VaultID != e.VaultID {
-			return badRequest("membership chain belongs to another vault")
-		}
-	} else if e.VaultID != *vaultID {
+// chainTail is where a replay stands after its last verified event.
+type chainTail struct {
+	replay  *replayState
+	vaultID string
+	seq     int64
+	head    string
+}
+
+// verifyNextEvent verifies raw as the event after t (vault, seq, prev, epochs,
+// author, signature, body rules) and advances t. The full and the resumed
+// verifier share it, so both apply every rule in the same order.
+func verifyNextEvent(t *chainTail, raw any, what string) error {
+	e, err := parseMembershipEventAs(raw, what)
+	if err != nil {
+		return err
+	}
+	if e.VaultID != t.vaultID {
 		return badRequest("membership event belongs to another vault")
 	}
-	if e.Seq != int64(i) {
+	if e.Seq != t.seq+1 {
 		return badRequest("non-sequential seq")
 	}
-	expectedPrev := ""
-	if i > 0 {
-		expectedPrev = hashes[i-1]
-	}
-	if e.Prev != expectedPrev {
+	if e.Prev != t.head {
 		return badRequest("wrong prev hash")
 	}
 	if e.MembershipEpoch != e.Seq {
 		return badRequest("membership_epoch must equal seq")
 	}
+	r := t.replay
+	if e.KeyEpoch < r.keyEpoch {
+		return newErr(CodeRollback, "key_epoch decreased")
+	}
+	if e.Type != EventRekey && e.KeyEpoch != r.keyEpoch {
+		return badRequest("key_epoch changes only on rekey")
+	}
+	key, err := r.authorKey(e)
+	if err != nil {
+		return err
+	}
+	if err := VerifyObject(ContextMembership, e, key); err != nil {
+		return err
+	}
+	if err := r.apply(e); err != nil {
+		return err
+	}
+	h, err := MembershipEventHash(e)
+	if err != nil {
+		return err
+	}
+	t.seq = e.Seq
+	t.head = h
 	return nil
+}
+
+// replayMembershipChain replays a chain from genesis (see VerifyMembershipChain).
+func replayMembershipChain(events []any, opts VerifyChainOptions) (*chainTail, error) {
+	if len(events) > 1_000_000 {
+		return nil, badRequest("membership events must be an array of at most 1000000 entries")
+	}
+	if len(events) == 0 {
+		return nil, badRequest("membership chain is empty")
+	}
+	r := newReplayState()
+	g, err := parseMembershipEventAs(events[0], "membership event 0")
+	if err != nil {
+		return nil, err
+	}
+	if opts.VaultID != "" && opts.VaultID != g.VaultID {
+		return nil, badRequest("membership chain belongs to another vault")
+	}
+	if g.Seq != 0 {
+		return nil, badRequest("non-sequential seq")
+	}
+	if g.Prev != "" {
+		return nil, badRequest("wrong prev hash")
+	}
+	if g.MembershipEpoch != g.Seq {
+		return nil, badRequest("membership_epoch must equal seq")
+	}
+	if g.Type != EventGenesis {
+		return nil, badRequest("chain must start with genesis")
+	}
+	if g.KeyEpoch != 1 {
+		return nil, badRequest("genesis key_epoch must be 1")
+	}
+	author, err := r.applyGenesis(g.Body, g.Author)
+	if err != nil {
+		return nil, err
+	}
+	if opts.TrustedAnchor != "" && opts.TrustedAnchor != author.SignPub {
+		return nil, newErr(CodeForbidden, "genesis author is not the trusted anchor")
+	}
+	if err := VerifyObject(ContextMembership, g, author.SignPub); err != nil {
+		return nil, err
+	}
+	h, err := MembershipEventHash(g)
+	if err != nil {
+		return nil, err
+	}
+	hashes := make([]string, 0, len(events))
+	hashes = append(hashes, h)
+	t := &chainTail{replay: r, vaultID: g.VaultID, seq: 0, head: h}
+	for i := 1; i < len(events); i++ {
+		if err := verifyNextEvent(t, events[i], "membership event "+strconv.Itoa(i)); err != nil {
+			return nil, err
+		}
+		hashes = append(hashes, t.head)
+	}
+	if w := opts.Witnessed; w != nil {
+		if w.VaultID != "" && w.VaultID != t.vaultID {
+			return nil, badRequest("checkpoint belongs to another vault")
+		}
+		if w.MembershipSeq < 0 || w.MembershipSeq >= int64(len(hashes)) {
+			return nil, newErr(CodeRollback, "membership chain is behind the witnessed checkpoint")
+		}
+		if hashes[w.MembershipSeq] != w.MembershipHead {
+			return nil, newErr(CodeRollback, "membership chain forks from the witnessed checkpoint")
+		}
+	}
+	return t, nil
 }

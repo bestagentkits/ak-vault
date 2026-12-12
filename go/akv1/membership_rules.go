@@ -455,6 +455,36 @@ func (r *replayState) applyRoleSet(body map[string]any, seq int64) error {
 	return nil
 }
 
+// replayFromSnapshot rebuilds the replay state a verified chain ended in from
+// its snapshot and the two facts a snapshot omits (see MembershipResumePoint).
+// The caller has validated the point with ParseMembershipResumePoint.
+func replayFromSnapshot(p MembershipResumePoint) *replayState {
+	s := p.State
+	r := newReplayState()
+	r.vaultKind, r.ownerAccount, r.trustAnchor = s.VaultKind, s.OwnerAccount, s.TrustAnchor
+	r.recoverySignPub, r.recoveryAuthor = s.RecoverySignPub, s.RecoveryAuthor
+	r.keyEpoch, r.rekeyRequired, r.wrapsDigest = s.KeyEpoch, s.RekeyRequired, s.WrapsDigest
+	for _, id := range s.NeedsRotate {
+		r.needsRotate[id] = true
+	}
+	for _, m := range s.Members {
+		r.members[m.Account] = m.Role
+	}
+	for _, d := range s.Devices {
+		r.devices[d.DeviceID] = d
+	}
+	for _, id := range s.RemovedDeviceIDs {
+		r.removed[id] = true
+	}
+	r.removals = append([]DeviceRemoval(nil), s.Removals...)
+	r.roleChanges = append([]RoleChange(nil), s.RoleChanges...)
+	for _, id := range p.RecoveryAuthors {
+		r.recoveryAuthors[id] = true
+	}
+	r.fencedRoleSet = p.FencedRoleSet
+	return r
+}
+
 func (r *replayState) snapshot(vaultID string, seq int64, head string) MembershipState {
 	members := make([]Member, 0, len(r.members))
 	for account, role := range r.members {
