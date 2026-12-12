@@ -315,7 +315,12 @@ each counted only with evidence linked at the exact commit:
       ([spec §3.12](../protocol/v1/spec.md#312-recovery-kit-backup-client-encrypted-email-backup)).
 - [ ] No Worker route, log or store receives a kit backup file, backup passphrase or
       plaintext kit (the [REVIEW.md](../../REVIEW.md#hard-rejection-criteria) row); recovery
-      after decrypting a backup uses only the existing recovery routes.
+      after decrypting a backup uses only the existing recovery routes. Proposed evidence:
+      a Worker test that keeps this true at the commit, not a one-off search of
+      `worker/src`; for example a case in the
+      [disclosure scan](../../worker/test/disclosure-scan.test.ts) that sends synthetic
+      kit backup and passphrase canaries to the routes and finds neither in any table,
+      log line or response, together with a check that no route accepts a kit backup.
 - [ ] Client (agentkit#2921): the option is off by default; the passphrase is read only
       from the user (never an argument, environment variable, log or agent transcript);
       the generated 160-bit passphrase is the default and a chosen one has at least 12
