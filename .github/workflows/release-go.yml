@@ -1,12 +1,13 @@
 # Publishes a GitHub release for each go/vX.Y.Z module tag. A pushed tag releases
-# itself; a manual run releases one named tag, or every go/v* tag that has no
-# release yet (the backfill). Releases are pre-releases while sync is not GA
-# (docs/status.md). Uses only the built-in token; no third-party actions.
+# itself; a manual run releases one named tag, or every go/vX.Y.Z tag that has no
+# release yet (the backfill). Only tags whose commit is on main are released.
+# Releases are pre-releases while sync is not GA (docs/status.md). Uses only the
+# built-in token; no third-party actions.
 name: Release Go module
 
 on:
   push:
-    tags: ['go/v*']
+    tags: ['go/v[0-9]+.[0-9]+.[0-9]+']
   workflow_dispatch:
     inputs:
       tag:
@@ -54,7 +55,14 @@ jobs:
           fi
 
           if [ -n "$requested" ]; then
-            if ! printf '%s\n' "$requested" | grep -Eq "$pattern"; then
+            # [[ =~ ]] anchors ^ and $ to the whole string, so a multi-line input
+            # cannot pass on one matching line. The input is never echoed before
+            # it matches, so it cannot inject a workflow command.
+            if ! [[ $requested =~ $pattern ]]; then
+              if [ "$EVENT_NAME" = "push" ]; then
+                echo "::notice::Pushed tag is not a go/vX.Y.Z release tag; nothing to release."
+                exit 0
+              fi
               echo "::error::Tag must match go/vX.Y.Z; refusing to release it."
               exit 1
             fi
@@ -66,6 +74,15 @@ jobs:
           else
             targets=("${all_tags[@]}")
           fi
+
+          # Only release reviewed code: every target's commit must be on main.
+          # Checked for all targets before creating any release.
+          for tag in "${targets[@]}"; do
+            if ! git merge-base --is-ancestor "refs/tags/$tag^{commit}" origin/main; then
+              echo "::error::$tag does not point to a commit on main; refusing to release."
+              exit 1
+            fi
+          done
 
           # Fail closed: if the release list cannot be read, create nothing.
           existing="$(gh api --paginate "repos/$GH_REPO/releases" --jq '.[].tag_name')"
