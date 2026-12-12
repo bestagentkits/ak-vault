@@ -171,10 +171,13 @@ OAuth authorization server.
    meta answer must match the pin, or the client refuses. A vault enabled against one
    server cannot be moved by changing the setting: `set` and `reset` refuse while sync is
    enabled for another origin, and name the command that disables it. Join codes already
-   refuse a `vault_origin` other than the configured one, so the pin also stops a code
-   from pointing a device elsewhere.
-6. **D6: Cloudflare plan.** The Workers Free plan is enough for one person's vault at the
-   measured per-request figures, with two caveats the guide states. Read from
+   refuse a `vault_origin` other than the configured one (the joiner takes its origin
+   from its own environment, never from an offer, and refuses an offer naming another:
+   agentkit `apps/cli/internal/runtime/secretsync/enroll_joiner.go`, `dev` at `c72eb466`,
+   read on 2026-12-12), so the pin also stops a code from pointing a device elsewhere.
+6. **D6: Cloudflare plan.** From the per-request figures measured so far, one person's
+   vault is expected to fit the Workers Free plan, but nothing has been measured on a Free
+   account; the guide says so and states two caveats. Read from
    Cloudflare's documentation on 2026-12-12
    ([Durable Objects pricing](https://developers.cloudflare.com/durable-objects/platform/pricing/),
    [Durable Objects limits](https://developers.cloudflare.com/durable-objects/platform/limits/),

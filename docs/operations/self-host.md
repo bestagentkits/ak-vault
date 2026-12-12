@@ -31,10 +31,11 @@ If you do not have such an issuer, wait for standalone mode.
 
 ## Cloudflare plan
 
-The Workers Free plan covers SQLite-backed Durable Objects, and one person's vault fits
-its daily limits at the measured per-request cost. Two things are not verified on Free:
-the 10 ms CPU limit against the Worker's measured p99, and point-in-time recovery, which
-the restore runbook needs. The figures and sources are in
+The Workers Free plan covers SQLite-backed Durable Objects. From the per-request figures
+measured so far, one person's vault is expected to stay within its daily limits, but
+nothing has been measured on a Free account yet. Two things in particular are not
+verified on Free: the 10 ms CPU limit against the Worker's measured p99, and
+point-in-time recovery, which the restore runbook needs. The figures and sources are in
 [ADR 0008 D6](../adr/0008-self-hosted-vault.md#decision) and the
 [cost model](./cost-model.md). Use Workers Paid if you need restore.
 
@@ -66,7 +67,17 @@ You need Node 22+, pnpm, a Cloudflare account and a hostname in a zone on that a
      | `VAULT_ISSUER` | your issuer's exact `iss` |
      | `VAULT_AUDIENCE` | your Worker's own origin, for example `https://vault.example.com` |
      | `VAULT_JWKS_URL` | your issuer's `https://` JWKS URL |
-     | `VAULT_REFUSE_LEGACY_ROLE_SET` | `"true"` (fail closed; see the comment in the upstream file) |
+     | `VAULT_REFUSE_LEGACY_ROLE_SET` | `"true"` (fail closed; see the comment in the upstream file and the note below) |
+
+     With `VAULT_REFUSE_LEGACY_ROLE_SET` set to `"true"`, the Worker refuses every new
+     `role_set` that does not sign a role fence (`log_fence` and `log_head`, spec §5)
+     with `bad_request`, so changing a member's role with an `ak` CLI that does not sign
+     role fences fails. Production sets `"false"` for that reason until such a CLI ships
+     (see the comment in the upstream file and step 5 of the role fence rollout in the
+     [Worker rollback runbook](./runbooks.md#worker-rollback)). Set `"false"` only if
+     you must change roles with such a CLI, and accept the role fence risk spec §5
+     describes: clients then accept that account's records under any role it held
+     around the legacy change, trusting your Worker's check for that span.
 
      Leave `VAULT_REMOTE_ACCESS_ENABLED`, `VAULT_INPUT_REQUESTS_ENABLED` and
      `VAULT_LEASES_ENABLED` unset: the dashboard, remote MCP, input requests and leases
