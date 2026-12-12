@@ -76,7 +76,7 @@ These are design properties of protocol v1 as proposed, not reviewed results.
 - **Local-first.** `resolve` never depends on the network; with sync off, secrets make zero network requests.
 - **Recovery without trusting the server.** The recovery bundle carries the owner's public trust anchor, the recovery signing key and the newest witnessed checkpoint, so a fresh device does not take the server's word. (spec §3.4)
 - **Encrypted, chained audit.** Reordering, dropping or overwriting audit entries since a witnessed checkpoint is detected. (spec §7)
-- **Least-privilege authorization.** Token scope intersected with vault membership; readers and machine identities are read-only at the Worker; no cross-vault access. (spec §9)
+- **Least-privilege authorization.** Token scope intersected with vault membership; readers and machine identities are read-only at the Worker, except that a machine may append its own audit entries under a per-device quota; no cross-vault access. (spec §7, §9)
 
 ### Known limitations
 

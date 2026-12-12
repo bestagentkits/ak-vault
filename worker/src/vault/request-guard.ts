@@ -17,7 +17,7 @@ import { replayStateFor } from './request-replay-state.js';
 import type { VaultRequest } from './vault-request.js';
 
 /** Who may call an op once authenticated. */
-export type RoleRule = 'any_device' | 'writer' | 'human_owner';
+export type RoleRule = 'any_device' | 'writer' | 'human_owner' | 'audit_appender';
 
 /**
  * Fixed-window budgets of `rate_window_seconds`. Per device (`rate_requests_per_window`
@@ -141,8 +141,10 @@ export function memberDevice(state: MembershipState, sub: string, did: string): 
 
 export function enforceRole(device: DeviceRecord, rule: RoleRule): void {
   if (rule === 'any_device') return;
+  // Spec §9.4: a machine device, whatever its role, may append audit entries (and nothing else).
+  if (rule === 'audit_appender' && device.kind === 'machine') return;
   if (device.kind !== 'human') throw new ApiError('forbidden');
-  if (rule === 'writer' && (device.role === 'owner' || device.role === 'editor')) return;
+  if ((rule === 'writer' || rule === 'audit_appender') && (device.role === 'owner' || device.role === 'editor')) return;
   if (rule === 'human_owner' && device.role === 'owner') return;
   throw new ApiError('forbidden');
 }

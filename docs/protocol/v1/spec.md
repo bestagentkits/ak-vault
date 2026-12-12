@@ -1568,6 +1568,34 @@ batches and covered by audit checkpoints (context `akv1/audit-checkpoint`,
 witnessed audit checkpoint is detected by chain replay. The server's operational log
 is separate and never contains item names or values.
 
+**Attested appender.** The Worker records, beside each entry, the `device_id` of the
+authenticated device that appended it (the token `did` whose proof verified), and
+`GET /v1/vaults/{vid}/audit` returns it with every entry:
+`{"seq","entry","device_id"}`. Entries appended before the Worker recorded it carry
+`"device_id": null` (unattested). The attestation is outside the AEAD and the chain
+hash: it is the server's word, not the device's. It lets a reader catch a member
+device that writes in another device's name, or a `machine` device that writes
+anything but its reads (§7.1, "Attestation checks"); it does not protect against a
+server that lies about who appended, which can also rewrite it at will.
+
+**Machine appends.** A `machine` device, read-only everywhere else (§9 item 4), may
+append audit entries so its reads leave a trace in the owner-readable stream. Its
+appends follow every rule above (current key epoch only, chain continuity, unique
+nonces) and two more: the body MUST NOT carry an audit checkpoint (`403 forbidden`;
+only a human writer signs one), and the device may have at most
+`machine_audit_entries_per_device` (§10) attested entries in the vault over the
+vault's life, so one machine identity cannot fill `audit_entries_per_vault`; past it
+the append is `403 quota_exceeded`. Removing the device and enrolling a new one gives
+the new device ID its own quota.
+
+A machine client MUST NOT let a refused audit append (`quota_exceeded`, or any other
+refusal or transport failure) block the read or the `run` it records: the read has
+already happened, and the stream records only the reads a machine reports. It
+MUST surface a `quota_exceeded` append to its operator (for example a warning on
+stderr naming the quota and that the device's reads are no longer recorded) and
+SHOULD suggest replacing the device, which starts a new quota. A client never retries
+a `quota_exceeded` append.
+
 ### 7.1 Event plaintext
 
 The plaintext of an entry is the canonical JSON of one event object. Every writer
@@ -1592,6 +1620,7 @@ listed field is required unless marked optional):
 | Type | Fields |
 |---|---|
 | `item_put`, `item_delete`, `conflict_settled`, `profile_invalid` | `item_id`, `revision` |
+| `secret_read` | `item_id`, `revision` |
 | `profile_provenance_invalid` | `item_id`, `revision`, `field` |
 | `device_add`, `device_remove` | `subject_device_id` |
 | `rekey`, `recover`, `recovery_rotate` | none |
@@ -1615,6 +1644,23 @@ protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
 `outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
 `duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
 `pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+
+`secret_read` records that the acting device decrypted the value of item `item_id` at
+`revision` (for a `run`, an export or a reveal); it names neither the secret nor the
+purpose. It is the one **read event type** (`AUDIT_READ_EVENT_TYPES`): the only type a
+`machine` device writes.
+
+**Attestation checks.** A reader that shows the stream compares each decrypted event
+with its attested `device_id` (§7) and the `kind` the membership state (§4) records for
+that device, current or removed (`auditAttestationFlags`; vectors: `audit.json`
+`attestation`). It MUST flag `device_id_mismatch` when the event's `device_id` differs
+from the attested one, and `machine_non_read_event` when the attested device's kind is
+not `human` (a `machine` device, or one the reader cannot find in the membership
+state) and the event type is not a read event type, an unknown type included. An
+unattested entry (`null`) is not flagged; only `null` is unattested, and any string,
+the empty string included, is an attestation compared as given (so `""` is always flagged
+`device_id_mismatch`). Flags are warnings shown with the entry: they
+never refuse the entry or the chain, and the chain checks above are unchanged.
 
 A reader parses a defined type strictly: a missing or malformed field, or a field its
 type does not carry (unknown fields included), is `bad_request` and the entry is
@@ -1826,7 +1872,13 @@ devices that honor it, not what a vault member can decrypt (§3).
 4. Authorization = token scope ∩ vault membership: `sub` must be a current member
    account and `did` a current device of that account. `reader` role and `machine`
    devices are read-only: they cannot write items, membership, wraps, checkpoints,
-   audit entries or the recovery bundle. Scope never grants cross-vault access. The
+   audit checkpoints or the recovery bundle (§3.13 lets any member device ask for and
+   cancel its own access approvals). A human device of a
+   `reader` cannot append audit entries either. The one write a `machine` device may make,
+   whatever its role, is an audit append (`POST …/audit` with entries only, under a
+   `vault:write` token), so it can record its reads; §7 gives its limits (current key
+   epoch, no checkpoint, `machine_audit_entries_per_device`), and the Worker attests
+   the appending device of every entry. Scope never grants cross-vault access. The
    only requests from a device outside membership are the recovery bundle fetch, the
    read-only membership fetch (§3.5) and the recovery-signed `device_add` that
    enrolls it, only for an `email_otp` session, and the four lease-identity routes of a
@@ -2252,6 +2304,10 @@ are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 `rekey_required`.
 
+Audit appends are bounded by `audit_entries_per_vault` per vault and, for a `machine`
+device, by `machine_audit_entries_per_device` attested entries over the vault's life
+(§7); exceeding either is `403 quota_exceeded`.
+
 The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
 carries `error.required_scope`, the public scope name the tool needs (one of the PRM
 `scopes_supported`, §9.8); no other error carries it.
@@ -2556,6 +2612,16 @@ under an earlier revision does not verify and is reset rather than migrated.
   as `bad_request` (fail closed) and never shows or answers it. Vectors: `approval.json`
   cases `exec`, `exec_windows`, the `allow_once_exec` decision and the `exec_*` invalid
   cases. Each `decisions` entry names the case it answers in `request_case`.
+- **2026-12 (issue #14):** machine audit appends and attested appenders, additive: a
+  `machine` device may append audit entries (current epoch, no checkpoint, at most
+  `machine_audit_entries_per_device`, §7, §9 item 4, §10), and a machine client never
+  lets a refused append block the read it records (§7); `GET …/audit` returns the
+  server-attested appending `device_id` with each entry (`null` for entries appended
+  before); the `secret_read` event type and the read event types; and the attestation
+  checks `auditAttestationFlags` with `audit.json` `attestation` vectors (§7.1). The
+  `every_event_type` chain gains a `secret_read` entry. A client that ignores the new
+  `device_id` field reads the same entries as before; readers released before treat
+  `secret_read` as an unknown type, which they accept on its envelope.
 - **2026-12 (issue #61):** credential headers renamed so platform log tail redacts their
   values: `AKV-Proof` is now `AKV-Auth-Proof` (§9 item 2, §3.5, §9.7) and
   `AKV-Webhook-Signature` is now `AKV-Webhook-Auth-Signature` (§9 item 3);
