@@ -128,6 +128,7 @@ export {
   type TombstonePayload,
 } from './item.js';
 export { openWrapWithShared, parseX25519Wrap, unwrapFromDevice, wrapToDevice, x25519Shared, type WrapRecipient, type WrapToDeviceArgs, type UnwrapFromDeviceArgs, type X25519Wrap } from './wrap-x25519.js';
+export { checkPortablePassword, isAssignedUnicode15, PASSWORD_UNICODE_VERSION, runtimeNormalizesUnicode15, UNICODE15_ASSIGNED_COUNT } from './password-unicode.js';
 export {
   ARGON2_BOUNDS,
   ARGON2_DEFAULTS,
