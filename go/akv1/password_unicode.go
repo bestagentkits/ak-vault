@@ -63,7 +63,7 @@ func Unicode15AssignedCount() int64 {
 // U+1E08F (Unicode 15.0, combining class 230) after U+0316 (220) reorders
 // under NFC only with 15.0 or later tables.
 func normalizesUnicode15() bool {
-	return norm.NFC.String("a\U0001E08F̖") == "a̖\U0001E08F"
+	return norm.NFC.String("a\U0001E08F\u0316") == "a\u0316\U0001E08F"
 }
 
 // CheckPortablePassword refuses a password (or backup passphrase) the user is

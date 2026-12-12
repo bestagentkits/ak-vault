@@ -52,8 +52,8 @@ export function isAssignedUnicode15(cp: number): boolean {
  * Normalization probe: U+1E08F (Unicode 15.0, combining class 230) after U+0316 (220)
  * reorders under NFC only with 15.0 or later tables.
  */
-const PROBE = 'a\u{1E08F}̖';
-const PROBE_NFC = 'a̖\u{1E08F}';
+const PROBE = 'a\u{1E08F}\u0316';
+const PROBE_NFC = 'a\u0316\u{1E08F}';
 let runtimeOk: boolean | undefined;
 
 /** True when this runtime's String.prototype.normalize uses Unicode 15.0 or later tables. */
