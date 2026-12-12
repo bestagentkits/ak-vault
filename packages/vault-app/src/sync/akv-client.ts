@@ -1,6 +1,6 @@
 /**
  * Minimal same-origin client for the vault API (spec §9): a sync token as
- * bearer, a fresh `AKV-Proof` per attempt (single-use `jti`), and an
+ * bearer, a fresh `AKV-Auth-Proof` per attempt (single-use `jti`), and an
  * `Idempotency-Key` on writes that stays the same across a retry. A 401 gets
  * one retry with a freshly exchanged token. The proof's `htu` is the full URL,
  * query included (the Worker compares it with the request URL), so a query such
@@ -66,7 +66,7 @@ export function createAkvClient(deps: AkvClientDeps): AkvClient {
     for (let attempt = 0; attempt < 2; attempt++) {
       const token = await deps.getToken(attempt > 0);
       const proof = await buildProofAsync({ htm: method, htu: url, ts: now(), token: token.token, body: bytes }, deps.signer);
-      const headers: Record<string, string> = { Authorization: `Bearer ${token.token}`, 'AKV-Proof': proof };
+      const headers: Record<string, string> = { Authorization: `Bearer ${token.token}`, 'AKV-Auth-Proof': proof };
       if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
       if (method !== 'GET') headers['Content-Type'] = 'application/json';
       let res: Response;

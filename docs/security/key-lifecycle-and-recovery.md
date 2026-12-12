@@ -232,7 +232,7 @@ A fresh device with the password or recovery key:
 
 1. Fetches the recovery bundle and the membership log. Outside membership, it
    presents its own signing key in `AKV-Device-Key` and proves possession with
-   `AKV-Proof`; the server releases only those two reads, only to the vault's owner
+   `AKV-Auth-Proof`; the server releases only those two reads, only to the vault's owner
    account, and refuses a removed device ID (spec §3.5).
 2. Decrypts the bundle: vault keys, owner anchor, the owner **recovery signing
    key**, and the newest owner-witnessed checkpoint. It verifies the membership

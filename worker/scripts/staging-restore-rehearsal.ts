@@ -149,7 +149,7 @@ async function main(): Promise<void> {
     const { token } = await tokenFor(dev.label, dev.secrets.signSeed);
     const headers: Record<string, string> = {
       Authorization: `Bearer ${token}`,
-      'AKV-Proof': buildProof({ htm: method, htu: `${base}${path}`, ts: Date.now(), token, body: bytes, secretKey: dev.keys.signSecret }),
+      'AKV-Auth-Proof': buildProof({ htm: method, htu: `${base}${path}`, ts: Date.now(), token, body: bytes, secretKey: dev.keys.signSecret }),
     };
     if (method !== 'GET') headers['Idempotency-Key'] = randomId();
     if (bytes.length > 0) headers['Content-Type'] = 'application/json';

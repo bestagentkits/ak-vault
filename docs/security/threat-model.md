@@ -283,11 +283,13 @@ These are accepted and must be stated wherever the guarantees are described:
   the withholding limitation above. A client that passed a fence before it
   learned of the removal must compare a head it kept or replay the log from the
   start.
-- **Live tail shows proofs and webhook signatures.** Account members with Workers
-  Tail permission see `AKV-Proof` and `AKV-Webhook-Signature` values in
-  `wrangler tail`, along with URLs, client IPs and other headers; only header names
-  the platform recognises (`Authorization`, `Idempotency-Key`, `AKV-Device-Key`) are
-  redacted. Accepted by owner waiver as account-operator access
+- **Live tail shows proofs and webhook signatures sent under the old names.** The
+  proof and webhook signature headers are now `AKV-Auth-Proof` and
+  `AKV-Webhook-Auth-Signature`, which `wrangler tail` redacts like `Authorization`,
+  `Idempotency-Key` and `AKV-Device-Key`. During the transition the Worker still
+  accepts `AKV-Proof` and `AKV-Webhook-Signature`, and account members with Workers
+  Tail permission see those values, along with URLs, client IPs and other headers, for
+  every client that has not moved to the new names. Accepted by owner waiver as account-operator access
   ([data classification](./data-classification.md#handling-rules),
   [#61](https://github.com/bestagentkits/ak-vault/issues/61)).
 - **No independent third-party review.** By owner decision on 2026-10-16

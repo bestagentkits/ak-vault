@@ -185,8 +185,8 @@ opaque bundle (`GET /v1/vaults/{vid}/recovery`) to a current owner device, and t
 bundle or the signed membership log (`GET /v1/vaults/{vid}/membership`, read-only) to a
 fresh device when all of these hold: the token `sub` is the vault's `owner_account`; the token `did` is
 neither a current nor a removed device; the request carries
-`AKV-Device-Key: <b64 Ed25519 sign_pub>` with `kid(sign_pub) == did`; and `AKV-Proof`
-verifies against that key; and the token's session kind (§9.1) is `email_otp`. A device outside
+`AKV-Device-Key: <b64 Ed25519 sign_pub>` with `kid(sign_pub) == did`; and the proof
+(`AKV-Auth-Proof`, §9 item 2) verifies against that key; and the token's session kind (§9.1) is `email_otp`. A device outside
 membership whose session kind is `api_key_device` or `machine` is refused (`403`) on this
 path (the bundle and membership reads) and on recovery enrollment, so a leaked API key or a CI
 runner cannot collect recovery bundles by itself. Once an owner device approves such a
@@ -1729,7 +1729,7 @@ devices that honor it, not what a vault member can decrypt (§3).
    any `3xx` answer is a load failure, whatever its target. If the JWKS
    cannot be loaded the server fails closed (`503`) and backs off for 30 s before
    fetching again; it never serves expired keys.
-2. `AKV-Proof: <b64(cjson(proof))>.<b64(sig)>`, proof =
+2. `AKV-Auth-Proof: <b64(cjson(proof))>.<b64(sig)>`, proof =
    `{"htm","htu","ts","jti","ath","bh"}` (`ath`/`bh` = b64 sha256 of token / body),
    signed with context `akv1/proof` by the device whose `device_id == did`. Valid for
    ±60 s; `jti` single-use per device for 120 s. Single use holds across a restart of
@@ -1739,6 +1739,14 @@ devices that honor it, not what a vault member can decrypt (§3).
    point, so a later restart before any proof was accepted never moves it forward. After such a restart a client's fresh proofs are refused for up to 60 s; it
    waits out `Retry-After` and retries with a fresh proof, keeping its token, and MUST
    NOT treat this refusal as a revoked or expired session.
+   **Header name.** The name carries `auth` so the platform's live log stream (Cloudflare
+   tail redacts a header value only when its name contains `auth`, `key`, `secret`, `token`
+   or `jwt`) hides the value. The proof signs method, URL, token hash and body hash, never
+   the header name, so the rename changes no proof and no vector. During a transition the
+   server also accepts the earlier name `AKV-Proof`: it uses `AKV-Auth-Proof` when present,
+   else `AKV-Proof`; both present with different values is `400 bad_request`. Clients
+   SHOULD send only `AKV-Auth-Proof`; a later revision removes the earlier name.
+   `GET /v1/meta` names the header in `auth.proof_header`.
 3. Live revocation: a request consults the revocation registry (revoked `sid`,
    revoked `did`, per-`sub` minimum `iat`). Registry errors fail closed (`503`).
    **Short-lived tokens** (`exp - iat` positive and at most 120 s; vector
@@ -1751,10 +1759,14 @@ devices that honor it, not what a vault member can decrypt (§3).
    lease-identity routes (§9.6) keep the lookup.
    The registry is fed by `POST /internal/v1/revocations` with headers
    `AKV-Webhook-Timestamp: <unix s>` (±300 s) and
-   `AKV-Webhook-Signature: b64(HMAC-SHA256(secret, utf8(ts) || "\n" || body))`, body
+   `AKV-Webhook-Auth-Signature: b64(HMAC-SHA256(secret, utf8(ts) || "\n" || body))`, body
    `{"v":1,"event_id","revoke_sids":[…],"revoke_dids":[…],"min_iat":[{"sub","iat"}]}`.
    `event_id` is single-use: a retry of an already-applied event answers `409
    conflict`, which the sender MUST treat as delivered. Any `5xx` is retried.
+   The signature header is named for log redaction like the proof (item 2); during a
+   transition the server also accepts the earlier name `AKV-Webhook-Signature` with the
+   same precedence, and both present with different values is `400 bad_request`.
+   `AKV-Webhook-Timestamp` keeps its name.
 4. Authorization = token scope ∩ vault membership: `sub` must be a current member
    account and `did` a current device of that account. `reader` role and `machine`
    devices are read-only: they cannot write items, membership, wraps, checkpoints,
@@ -1930,7 +1942,8 @@ One connection per device; the device opts in by opening it.
 **Upgrade.** `GET /v1/relay` with `Upgrade: websocket`, `Authorization` (a sync token,
 item 1, whose `session_kind` is neither `machine` nor `browser`: the dashboard never
 answers relay calls), `AKV-Device-Key: <b64 Ed25519 sign_pub>` with
-`kid(sign_pub)` = `did`, and `AKV-Proof` (htm `GET`, htu the exact
+`kid(sign_pub)` = `did`, and `AKV-Auth-Proof` (item 2, which also covers the earlier
+name; htm `GET`, htu the exact
 `<origin>/v1/relay`, `ath` of the token, `bh` of the empty body) verified
 against that key. More than `relay_devices_per_account` open connections for the
 token `sub` → `429 rate_limited`. A new connection for the same `did` closes the old
@@ -1956,7 +1969,7 @@ closed. Any other frame closes the connection with 4400.
   current `human` device of the token `sub` whose `sign_pub` is the upgrade key, else
   close 4403. The server answers `ready`.
 - `reauth` carries a fresh sync token for the same `sub` and `did` and its proof (the
-  `AKV-Proof` header value: htm `GET`, htu the relay URL, `ath` of the new token, `bh`
+  `AKV-Auth-Proof` header value: htm `GET`, htu the relay URL, `ath` of the new token, `bh`
   of the empty body, fresh `jti`). It MUST arrive before the token in force expires,
   else close 4401. The server verifies token, revocation and proof as at the upgrade
   and answers `ready`. A token for another `sub` or `did` closes 4401.
@@ -2040,7 +2053,7 @@ checked against the table, valid and invalid.
 ### 9.8 MCP endpoint
 
 `POST /mcp` is the Worker's remote MCP endpoint, served only where remote access is
-enabled. It is not a `/v1` route and runs no `AKV-Proof` check; its credential is an
+enabled. It is not a `/v1` route and runs no proof check; its credential is an
 MCP access token. It obeys the sync kill switch: while the switch is off, `/mcp`
 answers `503 sync_disabled` (§10 error body) before any token check.
 
@@ -2444,3 +2457,10 @@ under an earlier revision does not verify and is reset rather than migrated.
   events the `ak` CLI writes, and the reference parser `parseAuditEvent` with vectors
   for each type and its rejections. It records what the CLI already writes and reads;
   no envelope, chain or existing vector changes.
+- **2026-12 (issue #61):** credential headers renamed so platform log tail redacts their
+  values: `AKV-Proof` is now `AKV-Auth-Proof` (§9 item 2, §3.5, §9.7) and
+  `AKV-Webhook-Signature` is now `AKV-Webhook-Auth-Signature` (§9 item 3);
+  `AKV-Webhook-Timestamp` is unchanged and `/v1/meta` `auth.proof_header` names the new
+  proof header. The server accepts the earlier names during a transition (new name
+  first; both with different values is `400 bad_request`). Proof and HMAC inputs do not
+  include header names, so no body, signature or vector changes.

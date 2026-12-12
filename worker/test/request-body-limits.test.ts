@@ -63,7 +63,7 @@ describe('API and webhook routes', () => {
     const ts = String(Math.floor(Date.now() / 1000));
     const { stream } = chunkedBody(64 * 1024 + 1);
     const signature = await hmac(env.REVOCATION_WEBHOOK_SECRET!, ts, utf8Encode(''));
-    const res = await fetchRaw('/internal/v1/revocations', { method: 'POST', body: stream, headers: { 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': signature } });
+    const res = await fetchRaw('/internal/v1/revocations', { method: 'POST', body: stream, headers: { 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Auth-Signature': signature } });
     expect(res.status).toBe(413);
   });
 });
