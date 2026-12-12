@@ -97,6 +97,8 @@ export interface ApprovalView {
   project: string | null;
   purpose: string | null;
   reason: string | null;
+  /** For an exec scope: the program (path and hash) and the variable the value goes in; null for the ordinary scope. */
+  exec: { path: string; hash: string; env: string } | null;
   /** device_id of the requesting device. */
   requester: string;
   /** Unix ms. */
@@ -1007,6 +1009,7 @@ export class AppController {
         ? {
           secret: o.subject.secret, agent: o.subject.agent, fingerprint: o.subject.fingerprint,
           project: o.subject.project ?? null, purpose: o.subject.purpose ?? null, reason: o.subject.reason ?? null,
+          exec: o.subject.exec ? { path: o.subject.exec.path, hash: o.subject.exec.hash, env: o.subject.exec.env } : null,
           requester: o.requester, expiresAt: o.expiresAt, ttlChoices: ttlChoices(o),
         }
         : null,

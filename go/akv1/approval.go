@@ -14,7 +14,10 @@ package akv1
 // A decision is signed under "akv1/approval-decision" and binds the request by
 // its digest. The subject never carries a secret value.
 
-import "regexp"
+import (
+	"regexp"
+	"strings"
+)
 
 // AlgApproval is the only approval-request algorithm.
 const AlgApproval = "xc20p"
@@ -45,9 +48,30 @@ const (
 	maxApprovalReason    = 500
 	maxSubjectPlaintext  = 16384
 	approvalFingerprintN = 71
+	// MaxApprovalExecPath bounds an exec scope's program path, in UTF-16 code units.
+	MaxApprovalExecPath = 4096
+	// MaxApprovalExecEnv bounds an exec scope's environment variable name.
+	MaxApprovalExecEnv = 128
 )
 
-var approvalFingerprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+var (
+	approvalFingerprint = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
+	approvalExecEnv     = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
+	// Absolute: POSIX "/...", a Windows drive "C:\..." or "C:/...", or a UNC path (two backslashes).
+	approvalExecAbsolute = regexp.MustCompile(`^(?:/|[A-Za-z]:[\\/]|\\\\)`)
+)
+
+// ApprovalExecScope is an exec scope: the value is delivered only in Env of
+// the program at Path whose content hash is Hash. An approval with one answers
+// only that exec scope, and one without answers only the ordinary scope.
+type ApprovalExecScope struct {
+	Path string
+	Hash string
+	Env  string
+}
+
+// IsZero reports whether e names no exec scope.
+func (e ApprovalExecScope) IsZero() bool { return e == ApprovalExecScope{} }
 
 // ApprovalSubject is the decrypted subject. Project, Purpose and Reason "" mean absent.
 type ApprovalSubject struct {
@@ -57,7 +81,9 @@ type ApprovalSubject struct {
 	Project     string
 	Purpose     string
 	Reason      string
-	MaxTTLS     int64
+	// Exec is the exec scope; the zero value means the ordinary scope.
+	Exec    ApprovalExecScope
+	MaxTTLS int64
 }
 
 // JSONValue returns the plaintext object, omitting absent optional fields.
@@ -71,6 +97,9 @@ func (s ApprovalSubject) JSONValue() any {
 	}
 	if s.Reason != "" {
 		m["reason"] = s.Reason
+	}
+	if !s.Exec.IsZero() {
+		m["exec"] = map[string]any{"path": s.Exec.Path, "hash": s.Exec.Hash, "env": s.Exec.Env}
 	}
 	return m
 }
@@ -125,6 +154,39 @@ func optionalApprovalText(obj map[string]any, key string, max int, what string) 
 	return asString(v, what+"."+key, max, 1)
 }
 
+func parseApprovalExecScope(v any, what string) (ApprovalExecScope, error) {
+	obj, err := asObject(v, what)
+	if err != nil {
+		return ApprovalExecScope{}, err
+	}
+	if err := exactKeys(obj, []string{"path", "hash", "env"}, what); err != nil {
+		return ApprovalExecScope{}, err
+	}
+	var e ApprovalExecScope
+	if e.Path, err = asString(obj["path"], what+".path", MaxApprovalExecPath, 1); err != nil {
+		return ApprovalExecScope{}, err
+	}
+	if strings.IndexFunc(e.Path, isForbiddenProfileRune) >= 0 {
+		return ApprovalExecScope{}, badRequest("%s.path contains a forbidden character", what)
+	}
+	if !approvalExecAbsolute.MatchString(e.Path) {
+		return ApprovalExecScope{}, badRequest("%s.path must be absolute", what)
+	}
+	if e.Hash, err = asPrintableASCII(obj["hash"], what+".hash", approvalFingerprintN, approvalFingerprintN); err != nil {
+		return ApprovalExecScope{}, err
+	}
+	if !approvalFingerprint.MatchString(e.Hash) {
+		return ApprovalExecScope{}, badRequest("%s.hash must be sha256:<64 hex>", what)
+	}
+	if e.Env, err = asPrintableASCII(obj["env"], what+".env", 1, MaxApprovalExecEnv); err != nil {
+		return ApprovalExecScope{}, err
+	}
+	if !approvalExecEnv.MatchString(e.Env) {
+		return ApprovalExecScope{}, badRequest("%s.env must match [A-Za-z_][A-Za-z0-9_]*", what)
+	}
+	return e, nil
+}
+
 // ParseApprovalSubject validates a decrypted (or to-be-sealed) subject.
 func ParseApprovalSubject(v any) (ApprovalSubject, error) {
 	const what = "approval subject"
@@ -132,7 +194,7 @@ func ParseApprovalSubject(v any) (ApprovalSubject, error) {
 	if err != nil {
 		return ApprovalSubject{}, err
 	}
-	if err := exactKeys(obj, []string{"secret", "agent", "fingerprint", "max_ttl_s"}, what, "project", "purpose", "reason"); err != nil {
+	if err := exactKeys(obj, []string{"secret", "agent", "fingerprint", "max_ttl_s"}, what, "project", "purpose", "reason", "exec"); err != nil {
 		return ApprovalSubject{}, err
 	}
 	var s ApprovalSubject
@@ -159,6 +221,11 @@ func ParseApprovalSubject(v any) (ApprovalSubject, error) {
 	}
 	if s.Reason, err = optionalApprovalText(obj, "reason", maxApprovalReason, what); err != nil {
 		return ApprovalSubject{}, err
+	}
+	if v, ok := obj["exec"]; ok {
+		if s.Exec, err = parseApprovalExecScope(v, what+".exec"); err != nil {
+			return ApprovalSubject{}, err
+		}
 	}
 	return s, nil
 }

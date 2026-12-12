@@ -1018,7 +1018,8 @@ travels on this channel: the request carries metadata only, and a decision only
 authorises the requesting device to use a value it already holds.
 
 ```
-subject = {secret, agent, fingerprint:"sha256:<hex>", max_ttl_s, project?, purpose?, reason?}
+subject = {secret, agent, fingerprint:"sha256:<hex>", max_ttl_s, project?, purpose?, reason?, exec?}
+exec    = {path, hash:"sha256:<hex>", env}
 key     = HKDF(ikm=VK[e], salt=b64decode(request_id), info=utf8("akv1/approval-request"), L=32)
 aad     = {ctx:"akv1/approval-request", vault_id, request_id, key_epoch, requester, ts, expires_at}
 request = {v:1, alg:"xc20p", request_id, vault_id, key_epoch, requester, n, ct, ts, expires_at, sig}
@@ -1027,6 +1028,22 @@ decision = {v:1, request_id, vault_id, requester, request_digest, decision, ttl_
           request_digest = b64(SHA-256(cjson(request))); sig = Ed25519(approver, "akv1/approval-decision", decision without sig)
 ```
 
+- `exec` is present exactly when the device asks for an **exec scope**: the value is
+  to be delivered only in the environment variable `env` of the program at `path` whose
+  content hash is `hash` (`ak secrets run`). `path` is the program's absolute path as the
+  requesting device pinned it (1–4096 code units, well formed, no code point the
+  profile text rules forbid (§5.1: controls, bidi marks, embeddings, overrides and
+  isolates, the zero-width space, line and paragraph separators, the byte order mark),
+  so the approver is never shown a path that renders as something else, starting with `/`, a drive letter followed by `:` and `\` or `/`, or two
+  backslashes); `hash` is `sha256:<64 lowercase hex>`; `env` matches
+  `^[A-Za-z_][A-Za-z0-9_]*$` and is 1–128 bytes. `exec` has exactly these keys: an
+  unknown one (a later delivery mode, say) is `bad_request`, so a device that does not
+  know it never shows or answers that request. A decision on a request with `exec`
+  authorises only that exact exec scope, and one on a request without it only the
+  ordinary scope; the requester never writes one kind of grant from the other. Which
+  programs and variables may carry a secret at all stays the requesting device's local
+  rule, applied before it publishes; the approver shows `path`, `hash` and `env` as the
+  requester stated them.
 - `decision` is `deny`, `allow_once` or `allow_ttl`; `ttl_s` is present exactly for
   `allow_ttl`, within `60..max_ttl_s`, and `max_ttl_s` within `60..2592000`.
 - **Requester checks** (before writing any local grant): the decision parses, its
@@ -1035,11 +1052,13 @@ decision = {v:1, request_id, vault_id, requester, request_digest, decision, ttl_
   other than this device, the signature verifies against its `sign_pub`, and the
   decision arrived before `expires_at`. It accepts at most one decision per request; a
   second, a replay or one for a closed request is ignored. An `allow_once` grant is
-  consumed by one resolve; an `allow_ttl` grant lapses after `ttl_s`.
+  consumed by one resolve; an `allow_ttl` grant lapses after `ttl_s`. The grant has the scope of the subject the
+  device sealed, `exec` included.
 - **Approver checks** (before showing anything): the request names this vault, the
   requester is a current human device of this account and not this device, the key
   epoch is held, the signature verifies, the subject opens and the request has not
-  expired. Any current device of the account may ask (a `machine` device included);
+  expired. For a request with `exec` it shows the program path, its hash and the
+  variable beside the secret. Any current device of the account may ask (a `machine` device included);
   only a human `owner`/`editor` device answers. `reason` is the agent's own text and is shown as unverified.
 - **Server** (§9.6) stores the request and decision opaque, enforces account binding,
   both signatures against current membership, the clock window, lifetime, caps and
@@ -2488,3 +2507,10 @@ under an earlier revision does not verify and is reset rather than migrated.
   whose NFC tables predate 15.0 (§11, "Passwords"). Sealing and opening do not run it, so
   reseals with an existing password are unchanged. No existing vector changes;
   `edge-cases.json` gains the small-order `R` and `password_unicode` vectors.
+- **2026-12 (issue #251):** exec-scope approval requests, additive: the optional `exec`
+  object `{path, hash, env}` of the approval subject (§3.13), so a request for
+  `ak secrets run`'s exec scope can be answered from another device. Existing subjects,
+  wires and vectors are unchanged; a device that predates `exec` refuses such a subject
+  as `bad_request` (fail closed) and never shows or answers it. Vectors: `approval.json`
+  cases `exec`, `exec_windows`, the `allow_once_exec` decision and the `exec_*` invalid
+  cases. Each `decisions` entry names the case it answers in `request_case`.
