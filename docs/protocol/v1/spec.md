@@ -123,7 +123,9 @@ wire   = {"v":1,"alg":"argon2id-xc20p","key_epoch":e,"s":b64,"t":t,"m":m,"p":p,"
 aad    = {"ctx":"akv1/pw-wrap","vault_id","key_epoch","t","m","p"}
 ```
 
-Defaults `t=3, m=65536, p=1`. Verifiers MUST reject `t<2`, `m<19456`, `p<1`,
+A client MUST run the portable-password check (§11, "Passwords") on a password the
+user chooses. Sealing does not run it, so a re-wrap with the password that just
+opened a wrap always succeeds. Defaults `t=3, m=65536, p=1`. Verifiers MUST reject `t<2`, `m<19456`, `p<1`,
 `m>1048576`. Clients re-wrap with current defaults after a successful unlock under
 weaker parameters (parameter upgrade). Test vectors use `t=2,m=19456,p=1`.
 
@@ -179,6 +181,10 @@ accepts it as an owner device. As an owner device it can then post a voluntary `
 under a key it chose, which makes it read everything written after that, and remove
 honest devices. The same holds for a new password: an old bundle copy still opens with
 the old password, so a client that replaces the password rotates the signing key too.
+A reseal with the password already in use (after a rekey, a removal or a recovery-key
+rotation) does not run the portable-password check of §11, so a password chosen before
+that check keeps resealing. A client runs the check only when the user chooses a new
+password: at genesis and on a password change.
 
 **Reads by a device outside membership (recovery identity).** The server returns the
 opaque bundle (`GET /v1/vaults/{vid}/recovery`) to a current owner device, and the
@@ -970,8 +976,10 @@ for sealing are `t=3`, `m=262144`, `p=1`. Salt and nonce come from a CSPRNG; onl
 inject fixed values.
 
 **Passphrase.** Sealing requires a non-empty well-formed string of at least 12 Unicode
-code points and at most 1024 bytes after NFC (`bad_request`); opening accepts any
-non-empty one of at most 1024 bytes. It is used as typed (NFC only): no case folding,
+code points and at most 1024 bytes after NFC (`bad_request`). A client MUST also run
+the portable-password check (§11, "Passwords") on a passphrase the user chooses.
+Sealing does not run it, so a reseal with the passphrase already in use still works.
+Opening accepts any non-empty one of at most 1024 bytes. It is used as typed (NFC only): no case folding,
 no trimming. A generated passphrase is 20 CSPRNG bytes as 32 Crockford base32 symbols
 (§11 alphabet, uppercase) in 8 groups of 4 joined by `-`, entered exactly as shown. A
 client MUST NOT accept the vault password or the account password as the backup
@@ -1554,30 +1562,66 @@ and every reader shares this envelope (the `ak` CLI defines the types below):
 - `type` is 1 to 64 bytes of `[a-z0-9_]`, starting with a letter.
 - `device_id` is the opaque ID (§2) of the device that acted; `ts` is a non-negative
   safe integer in unix milliseconds.
-- Other fields depend on `type`. Events name items and devices by opaque ID only,
+- Other fields depend on `type`. Events name items, devices and sealed operations by
+  opaque ID only, and a member account as the membership log (§4) already names it;
   never a secret name, value, profile text, token, key or recovery material
   (data classification: audit).
 
-Types defined today, each with the fields it carries besides the envelope:
-`item_put`, `item_delete`, `conflict_settled` (`item_id`, `revision`);
-`device_add`, `device_remove` (`subject_device_id`); `rekey`, `recover`,
-`recovery_rotate` (none); `profile_invalid` (`item_id`, `revision`);
-`profile_provenance_invalid` (`item_id`, `revision`, `field`);
-`sealed_applied` (`sealed_id`, `client_id`, `item_id` when it wrote one) and
-`sealed_refused` (`sealed_id`, `client_id`); `mcp_call` (`client_id`, `tool`,
-`outcome`). The `ak` CLI parses each of these strictly: a field its type does not
-carry, or a malformed one, makes it refuse the entry.
+Types defined today, each with the fields it carries besides the envelope (every
+listed field is required unless marked optional):
+
+| Type | Fields |
+|---|---|
+| `item_put`, `item_delete`, `conflict_settled`, `profile_invalid` | `item_id`, `revision` |
+| `profile_provenance_invalid` | `item_id`, `revision`, `field` |
+| `device_add`, `device_remove` | `subject_device_id` |
+| `rekey`, `recover`, `recovery_rotate` | none |
+| `member_add` | `account`, `role`, `subject_device_ids` (at least one) |
+| `role_set` | `account`, `role`, `previous_role` |
+| `member_remove` | `account`, `subject_device_ids` (possibly empty) |
+| `sealed_applied` | `sealed_id`, `client_id`, `item_id` (optional: absent for a write kept local) |
+| `sealed_refused` | `sealed_id`, `client_id` |
+| `mcp_call` | `client_id`, `tool`, `outcome` |
+
+Field formats: `item_id`, `subject_device_id` and `sealed_id` are opaque IDs (§2);
+`revision` is a safe integer `>= 1`; `field` is one of the profile keys (§5.1);
+`account` is a string of 1 to 256 UTF-16 code units (as in §4); `role` and
+`previous_role` are `owner`, `editor` or `reader`; `subject_device_ids` holds at most
+256 opaque IDs in strictly ascending byte order (so none repeats). That 256 is a
+protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
+`devices_per_vault` (§10) plus the recovery enrollment slot, so raising
+`devices_per_vault` past 255 is a protocol change that raises it too (the Worker test
+`vault-storage-limits` asserts the bound holds); `client_id` is 1 to
+256 bytes of printable ASCII (0x20–0x7E, as in §3.6); `tool` is a relay tool (§9.7);
+`outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
+`duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
+`pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+
+A reader parses a defined type strictly: a missing or malformed field, or a field its
+type does not carry (unknown fields included), is `bad_request` and the entry is
+refused (`parseAuditEvent`; vectors: `audit.json` `events`, and the chain case
+`every_event_type`, which seals one event of every defined type and one unknown type).
+Adding a field to a defined type is therefore a protocol change. Readers released
+before this table refuse entries that carry a field they do not know (for example
+`subject_device_id` on `device_add`); item sync is unaffected.
 
 **Unknown types.** A reader MUST accept an event whose `type` it does not define when
 its envelope is well formed, keep only `type`, `device_id` and `ts`, and read no other
 field. It MUST NOT skip or reject the entry or the chain: a newer writer's event type
 never stops an older device from verifying or appending. A new type needs no
 protocol change; a writer MUST choose a name no existing type uses, and MUST NOT
-reuse a defined name with another field set. For example, a `rotation_started`
+reuse a defined name with another field set. A reader MUST NOT infer meaning from the
+fields of an unknown type: the type name alone says what an event is, so an entry
+cannot present a defined event under another name, and a defined name cannot carry
+extra fields past a strict reader. For example, a `rotation_started`
 event from another writer is an unknown type to the CLI, which keeps its envelope only.
 The browser dashboard writes `rotation_started`, `rotation_vault_written`,
 `rotation_revoked`, `rotation_paused`, `rotation_resumed`, `rotation_failed`,
 `rotation_cancelled` and `rotation_cleared`, each carrying `item_id` only.
+These `rotation_*` names are therefore taken: they MUST NOT be added to the
+defined-types table with a different field set, and a writer MUST NOT emit them
+with another meaning. Defining one later means adopting the dashboard's shape
+(`item_id` only).
 
 A writer that does not use this envelope (for example `action` in place of `type`,
 or no `v`) makes a CLI device refuse the chain and stop appending audit entries
@@ -2241,12 +2285,42 @@ These resolve points the sections above leave open; the vectors in
   (vectors: `wrap-recovery.json`, `edge-cases.json`).
 - **Passwords:** implementations normalize the raw password to Unicode NFC before
   Argon2id (§3.4); APIs take the raw user input. An empty password is `bad_request`.
+  Passwords are pinned to the code points assigned (General_Category not `Cn`) in
+  **Unicode 15.0.0**. NFC is stable for assigned code points across Unicode versions,
+  while a code point unassigned in 15.0 may gain a combining class or decomposition
+  later and normalize differently in a client with newer tables (Go
+  `golang.org/x/text` v0.34 links 15.0 tables below go1.27 and 17.0 from go1.27;
+  JavaScript uses its ICU version), which would lock the user out on the other client.
+  The portable-password check (`checkPortablePassword` / `CheckPortablePassword`)
+  refuses with `bad_request` a password that is not well formed (a lone surrogate,
+  invalid UTF-8) or holds a code point unassigned in 15.0, noncharacters included. It
+  also refuses any password when its own normalization tables predate 15.0 (probe: NFC
+  of `a` U+1E08F U+0316 is `a` U+0316 U+1E08F). A client MUST run it when the user
+  **chooses** a password: the first password of a vault, a password change, and a new
+  backup passphrase (§3.12). It MUST NOT be a precondition of sealing with a password
+  already in use: a recovery bundle reseal after a rekey or removal (§3.5), a
+  parameter-upgrade re-wrap (§3.4) or a kit reseal. Those passwords were accepted
+  before the check existed, and refusing them would stop a removal halfway. So the
+  sealing APIs (`wrapWithPassword`, `sealRecoveryBundle`, `sealKitBackup`) and the
+  opening APIs do not run the check. A wrap or bundle sealed with an unpinned code
+  point opens and reseals wherever it did before. The guarantee that a password
+  normalizes identically everywhere therefore holds for passwords chosen through a
+  client that runs the check, not for every password a seal accepts. The
+  assigned-code-point table is generated from `DerivedGeneralCategory-15.0.0.txt` by
+  `packages/protocol/scripts/unicode-assigned.ts` (vectors: `edge-cases.json`
+  `password_unicode`: NFC and NFD spellings, a 15.0 mark that reorders, the table size,
+  16.0, 17.0, unassigned, noncharacter and lone-surrogate refusals, and
+  `legacy_wrap_opens`, a password wrap and a recovery bundle sealed with a Unicode 16.0
+  code point that open and reseal byte for byte).
 - **Key lengths:** an X25519 secret or public key, or an Ed25519 seed, that is not
   exactly 32 bytes is `bad_request` (key derivation, X25519, wrap and unwrap), never an
   untyped library error (vectors: `edge-cases.json`).
 - **Ed25519 verification** is strict RFC 8032 and identical everywhere: `S < L`;
   `A` and `R` MUST be canonical encodings (`y < p`, and no sign bit when `x = 0`);
-  `A` MUST NOT be of small order (the eight torsion points); and the cofactorless
+  `A` MUST NOT be of small order (the eight torsion points); `R` MUST NOT be of small
+  order either, as libsodium refuses it (an honest signer's `R = [r]B` never is, so no
+  valid signature changes; with a small-order `R` the cofactorless equation can hold for
+  `S = k·a`, and with a mixed-order `A` for a non-identity torsion `R`); and the cofactorless
   equation MUST hold byte-exactly: `encode([S]B − [k]A) = R` with
   `k = SHA-512(R ‖ A ‖ M) mod L`. A signature that only satisfies the cofactored
   equation (torsion component in `R` or `A`) is invalid. Every failure is
@@ -2288,6 +2362,9 @@ These resolve points the sections above leave open; the vectors in
   above `minKeyEpoch`, and a `kid` that is not an epoch tag are `bad_request`; a substituted, reordered or relabelled decryptable entry is
   `decrypt_failed` (vectors: `audit.json`). `parseAuditEventEnvelope(event)` checks the
   event envelope of a decrypted entry (§7.1) and returns `{type, device_id, ts}`.
+  `parseAuditEvent(event)` also checks the fields of a defined type and returns
+  `{type, device_id, ts, known, fields}`: `known` is false and `fields` empty for a type
+  §7.1 does not define.
 - **Transport proof:** `ts` is unix milliseconds, `jti` is b64 of 16 random bytes,
   `htm` is an uppercase method and `htu` is compared exactly. The proof blob MUST be
   canonical. Bad signature → `invalid_signature`; every other proof failure →
@@ -2422,3 +2499,14 @@ under an earlier revision does not verify and is reset rather than migrated.
   `log_fence_ahead` or `log_head_mismatch` (§5, §10). Codes, statuses and messages are
   unchanged; a client that ignores `reason` sees the answers it saw before. No vector
   changes.
+- **2026-12 (issue #38):** audit event fields (§7.1): the field set and formats of every
+  defined event type, including the `member_add`, `role_set` and `member_remove` audit
+  events the `ak` CLI writes, and the reference parser `parseAuditEvent` with vectors
+  for each type and its rejections. It records what the CLI already writes and reads;
+  no envelope, chain or existing vector changes.
+- **2026-12 (issue #11):** Ed25519 verification refuses a small-order `R` (§11). Clients
+  run a portable-password check when the user chooses a password or backup passphrase.
+  The check refuses a code point unassigned in Unicode 15.0, or any password on a client
+  whose NFC tables predate 15.0 (§11, "Passwords"). Sealing and opening do not run it, so
+  reseals with an existing password are unchanged. No existing vector changes;
+  `edge-cases.json` gains the small-order `R` and `password_unicode` vectors.

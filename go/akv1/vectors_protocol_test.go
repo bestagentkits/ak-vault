@@ -306,6 +306,20 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 		n.add(1)
 	}
 	envs.done()
+	evs := f.obj("events")
+	for _, c := range evs.recs("valid") {
+		got := mustOK(ParseAuditEvent(c.raw("event")))(t, c.path)
+		eqJSON(t, c.path+" parsed", got, c.raw("parsed"))
+		c.done()
+		n.add(1)
+	}
+	for _, c := range evs.recs("invalid") {
+		_, err := ParseAuditEvent(c.raw("event"))
+		expectCode(t, c, err)
+		c.done()
+		n.add(1)
+	}
+	evs.done()
 	for _, c := range f.recs("invalid_checkpoints") {
 		_, err := VerifyAuditCheckpoint(c.raw("checkpoint"), state)
 		expectCode(t, c, err)
@@ -340,9 +354,22 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 		if chain.Head != nil {
 			head = *chain.Head
 		}
+		known := map[string]bool{}
+		unknown := 0
 		for _, e := range chain.Events {
 			if !e.Opaque {
 				mustOK(ParseAuditEventEnvelope(e.Event))(t, c.path+" event envelope")
+				ev := mustOK(ParseAuditEvent(e.Event))(t, c.path+" event")
+				if ev.Known {
+					known[ev.Type] = true
+				} else {
+					unknown++
+				}
+			}
+		}
+		if c.raw("name") == "every_event_type" {
+			if len(known) != len(AuditEventTypes) || unknown != 1 {
+				t.Errorf("%s: sealed %d of %d defined types and %d unknown", c.path, len(known), len(AuditEventTypes), unknown)
 			}
 		}
 		eqJSON(t, c.path+" events", events, c.raw("events"))

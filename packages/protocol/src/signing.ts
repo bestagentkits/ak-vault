@@ -2,7 +2,7 @@
  * Ed25519 signing over domain-separated canonical JSON (spec §2):
  * `signing_input = utf8(context) || 0x0A || cjson(object_without_sig)`.
  * Verification is strict RFC 8032 and identical in every implementation (spec §11):
- * S < L, canonical A and R encodings, no small-order A, and the cofactorless
+ * S < L, canonical A and R encodings, no small-order A or R, and the cofactorless
  * equation `encode([S]B - [k]A) == R` (byte comparison, as in Go's crypto/ed25519).
  */
 import { ed25519, x25519 } from '@noble/curves/ed25519.js';
@@ -105,6 +105,11 @@ function cofactorlessEquationHolds(sig: Uint8Array, msg: Uint8Array, pub: Uint8A
   return bytesEqual(expectedR.toBytes(), r);
 }
 
+/** True when the signature's R (already a canonical encoding) is one of the eight small-order points. */
+function rIsSmallOrder(sig: Uint8Array): boolean {
+  return ed25519.Point.fromBytes(sig.subarray(0, 32), false).isSmallOrder();
+}
+
 /** Boolean signature check. Malformed signatures or keys return false. */
 export function verifyDetached(context: string, obj: object, sig: string, publicKey: Uint8Array | string): boolean {
   try {
@@ -115,7 +120,8 @@ export function verifyDetached(context: string, obj: object, sig: string, public
     // noble strict mode: S < L, canonical A/R encodings, rejects small-order A,
     // cofactored equation. The cofactorless check below additionally rejects
     // torsion components in R or A, which Go's crypto/ed25519 also rejects.
-    return ed25519.verify(sigBytes, msg, pub, { zip215: false }) && cofactorlessEquationHolds(sigBytes, msg, pub);
+    // R of small order is refused as libsodium does; honest signers never produce one.
+    return ed25519.verify(sigBytes, msg, pub, { zip215: false }) && !rIsSmallOrder(sigBytes) && cofactorlessEquationHolds(sigBytes, msg, pub);
   } catch {
     return false;
   }

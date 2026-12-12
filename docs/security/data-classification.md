@@ -26,6 +26,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Lease request subject (env var names, secret references, purpose) | Sealed by the sandbox to the epoch's `seal_pub` under its own context ([spec §3.14](../protocol/v1/spec.md#314-sandbox-secret-leases)); the Worker never sees it in plaintext |
 | Lease grant values | Sealed by the approving device to the sandbox's one-time lease key; deleted from the server when fetched, revoked or expired |
 | Audit of drained sealed operations and dropped profile fields (`sealed_applied`, `sealed_refused`, `profile_invalid`, `profile_provenance_invalid`) and of dashboard rotation state changes (`rotation_*`: type, item ID, author device, time) | Encrypted audit stream |
+| Audit of member changes (`member_add`, `role_set`, `member_remove`: the member account, its roles and its device IDs, as the membership log already names them) and of remote MCP calls (`mcp_call`: client ID, relay tool and outcome code, never arguments or results); field sets in [spec §7.1](../protocol/v1/spec.md#71-event-plaintext) | Encrypted audit stream |
 
 ## Visible operational metadata (unavoidable)
 
