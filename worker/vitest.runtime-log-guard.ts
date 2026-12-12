@@ -24,15 +24,31 @@ function guard(stream: NodeJS.WriteStream, unexpected: string[]): () => void {
   const write = original.bind(stream) as (...args: unknown[]) => boolean;
   stream.write = ((chunk: unknown, ...rest: unknown[]) => {
     const text = typeof chunk === 'string' ? chunk : chunk instanceof Uint8Array ? Buffer.from(chunk).toString('utf8') : '';
-    if (text.includes(UNCAUGHT)) {
-      if (text.split(UNCAUGHT).length === text.split(DELIBERATE_ABORT).length) {
-        const callback = rest.find((arg): arg is (err?: Error | null) => void => typeof arg === 'function');
-        callback?.();
-        return true;
+    if (!text.includes(UNCAUGHT)) return write(chunk, ...rest);
+    // Filter line by line, so other output that shares this chunk is still printed. workerd
+    // writes each entry as an `uncaught exception; ...` line followed by its `stack:` line.
+    const kept: string[] = [];
+    let dropStack = false;
+    for (const line of text.split(/(?<=\n)/)) {
+      if (dropStack && line.startsWith('stack:')) {
+        dropStack = false;
+        continue;
       }
-      unexpected.push(text.split('\n', 1)[0] ?? text);
+      dropStack = false;
+      if (line.includes(UNCAUGHT) && line.includes(DELIBERATE_ABORT)) {
+        dropStack = true;
+        continue;
+      }
+      if (line.includes(UNCAUGHT)) unexpected.push(line.trimEnd());
+      kept.push(line);
     }
-    return write(chunk, ...rest);
+    if (kept.length === 0) {
+      const callback = rest.find((arg): arg is (err?: Error | null) => void => typeof arg === 'function');
+      callback?.();
+      return true;
+    }
+    const callback = rest.find((arg) => typeof arg === 'function');
+    return callback === undefined ? write(kept.join('')) : write(kept.join(''), callback);
   }) as Write;
   return () => {
     stream.write = original;
