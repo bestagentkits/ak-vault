@@ -66,6 +66,16 @@ describe('MCP tools over the relay', () => {
     });
   }
 
+  it('refuses a local tool outside the token scopes with its required scope', async () => {
+    const fx = await VaultFixture.create();
+    const read = await mintMcpToken({ sub: fx.owner.account, scope: 'vault-mcp:read' });
+    const denied = await modern(read, 'tools/call', { name: 'secrets_prepare_write', arguments: { name: 'A', vault_id: fx.vaultId } });
+    expect(denied.status).toBe(403);
+    expect(denied.json.error.code).toBe('forbidden');
+    expect(denied.json.error.required_scope).toBe('vault-mcp:write');
+    expect(denied.headers.get('WWW-Authenticate')).toContain('error="insufficient_scope", scope="vault-mcp:read vault-mcp:write"');
+  });
+
   for (const c of CASES) {
     it(`secrets_${c.tool} relays to the online device and returns its verified result`, async () => {
       const fx = await VaultFixture.create();
