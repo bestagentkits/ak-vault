@@ -1212,8 +1212,11 @@ change-log position its author verified, gap-free, when it removed the device, a
 head it computed itself at that position from the records it verified (`""` exactly
 when `log_fence` is 0, else 32 bytes; `bad_request` otherwise). The server MUST refuse a
 removal whose `log_fence` is behind the current head (`409 conflict`: pull and
-re-sign) or ahead of it (`bad_request`), or whose `log_head` is not the stored head at
-the fence (`bad_request`). Right after the removal lands, the remover
+re-sign) or ahead of it (`bad_request` with `error.reason` `log_fence_ahead`), or whose
+`log_head` is not the stored head at the fence (`bad_request` with `error.reason`
+`log_head_mismatch`). The server checks `log_head` only when `log_fence` equals its
+head, so after a verified pull a `log_head_mismatch` is evidence of a forked or
+substituted log, not a race. Right after the removal lands, the remover
 MUST sign and post a checkpoint (§6, accepted while `rekey_required` is set) so other
 devices witness the log at the fence; the fence itself is the signed `log_fence`, so
 verification never depends on the server keeping that checkpoint.
@@ -1226,8 +1229,9 @@ revocation stops its requests); the remover then retries a `409` fence with back
 keys, so with a colluding server it could keep appending validly signed records. A
 `reader` account or a `machine` device could do the same at any time. Every `role_set`
 therefore signs `log_fence` and `log_head` exactly like a removal, with the same server
-rules (`409 conflict` when behind the current head, `bad_request` when ahead or when
-`log_head` is not the stored head at the fence) and the same scope: records at or
+rules (`409 conflict` when behind the current head, `bad_request` with the same
+`error.reason` when ahead or when `log_head` is not the stored head at the fence) and
+the same scope: records at or
 below the fence were accepted under the account's previous role, records above it
 under the new one. A writing editor can keep the fence of its own demotion stale like
 a removal's; revoke it first. The membership state lists each role change per device
@@ -2106,6 +2110,13 @@ Errors are `{"error":{"code","message"}}` with stable codes: `unauthorized`,
 `quota_exceeded`, `idempotency_mismatch`, `sync_disabled`, `bad_request`, and the
 server-only `internal` (HTTP 500, fail closed, generic message; a retry may succeed).
 Messages never echo request bodies, item IDs beyond the path, tokens or names.
+Messages are not stable. Where this spec names one, an error also carries a scalar
+`error.reason` (`^[a-z0-9_]{1,64}$`) that is stable like the code and refines it;
+clients branch on `code` and `reason`, never on `message`, and ignore a `reason` they
+do not know. The removal and role fences (§5) return `bad_request` with `reason`
+`log_fence_ahead` (the signed `log_fence` is above the current head) or
+`log_head_mismatch` (the signed `log_head` is not the stored head at the fence); other
+`bad_request` refusals carry no `reason`.
 Limits are published by `GET /v1/meta` and owned by `worker/src/limits.ts`.
 Request budgets are fixed windows of `rate_window_seconds`: per device, per vault,
 `rate_requests_per_window` for requests that pass authorization and as many again for
@@ -2372,3 +2383,8 @@ under an earlier revision does not verify and is reset rather than migrated.
 - **2026-11 (issue #242, ADR 0007 Proposed):** sandbox secret leases, additive: lease
   requests and grants (§3.14), the `leases` routes and the lease identity (§9.6, §9 item
   4), behind `VAULT_LEASES_ENABLED`. No existing wire body, route or vector changes.
+- **2026-12 (issue #250):** stable `error.reason` on fence refusals, additive: a
+  removal or role fence refused as `bad_request` now also carries `reason`
+  `log_fence_ahead` or `log_head_mismatch` (§5, §10). Codes, statuses and messages are
+  unchanged; a client that ignores `reason` sees the answers it saw before. No vector
+  changes.

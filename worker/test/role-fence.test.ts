@@ -44,9 +44,9 @@ describe('role fence', () => {
     const stale = await fx.setRole(bob.account, 'reader', 1);
     expect(stale.status).toBe(409);
     expect(stale.json.error.code).toBe('conflict');
-    expect((await fx.setRole(bob.account, 'reader', 3)).json.error.code).toBe('bad_request');
+    expect((await fx.setRole(bob.account, 'reader', 3)).json.error).toMatchObject({ code: 'bad_request', reason: 'log_fence_ahead' });
     const forged = fx.buildEvent('role_set', { account: bob.account, role: 'reader', log_fence: 2, log_head: b64encode(randomBytes(32)) }, signerOf(fx.owner));
-    expect((await fx.append(forged)).json.error.code).toBe('bad_request');
+    expect((await fx.append(forged)).json.error).toMatchObject({ code: 'bad_request', reason: 'log_head_mismatch' });
     expect((await fx.setRole(bob.account, 'reader')).status).toBe(201);
     expect(fx.state.role_changes).toEqual([
       expect.objectContaining({ device_id: bob.keys.record.device_id, prev_role: 'editor', role: 'reader', log_fence: 2 }),
