@@ -178,18 +178,19 @@ repository settings:
   [release gates](./release-gates.md#production-deploy-control)).
 
 Gaps that a fork cannot exploit today, filed as hardening: an unused organization
-secret is visible to this repository (#43), the `main` ruleset did not require a
-pull request although AGENTS.md said it did (#44), and SHA pinning is a convention
-rather than an enforced setting (#45).
-
-#44 is closed: by owner decision on 2026-10-16 the `main` ruleset gained a
-`pull_request` rule
-([record on #44](https://github.com/bestagentkits/ak-vault/issues/44#issuecomment-6207404934),
-issue closed 2026-10-16). Checked through the rulesets API on 2026-12-12: the
-ruleset (last updated 2026-10-16) holds the deletion, non-fast-forward, required
-status checks and `pull_request` rules, the last with code-owner review required
-and 0 required approvals, and its only bypass actor is the repository admin role in
-pull-request mode. Check the ruleset rather than this page before relying on it.
+secret is visible to this repository (#43), and SHA pinning is a convention rather
+than an enforced setting (#45). A third, the `main` ruleset not requiring a pull
+request although AGENTS.md said it did (#44), was closed on 2026-10-16: by owner
+decision the ruleset gained a `pull_request` rule
+([record on #44](https://github.com/bestagentkits/ak-vault/issues/44#issuecomment-6207404934)).
+That record describes the ruleset with no bypass actors; the admin bypass came later
+the same day, with the ruleset's last update that added code-owner review (see the
+[release gates](./release-gates.md#production-deploy-control)). Checked through the
+rulesets API on 2026-12-12: the ruleset (last updated 2026-10-16) holds the deletion,
+non-fast-forward, required status checks and `pull_request` rules, the last with
+code-owner review required and 0 required approvals, and its only bypass actor is
+the repository admin role in pull-request mode. Check the ruleset rather than this
+page before relying on it.
 
 ## Platform log scan
 
