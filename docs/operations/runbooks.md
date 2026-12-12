@@ -78,9 +78,14 @@ applies). Find the commit staging runs with
 `pnpm --filter <worker package> exec wrangler deployments status --env staging`: the
 Deploy workflow tags every version it creates with the first 12 characters of its
 commit (`Tag`) and names the full commit SHA in `Message`
-(`commit <sha> (Deploy run <run id>)`). A version without them predates that change;
-match its version ID against the latest successful Deploy run's Deploy step log
-("Current Version ID") instead. Check that commit out clean and run
+(`commit <sha> (Deploy run <run id>)`). A version without them either comes from a
+secret or settings change (`wrangler secret put` or `secret delete`; `Source` is
+`Secret Change`), which copies the code of the version live at the time but not its
+annotations, or predates that change. For a secret change, run
+`pnpm --filter <worker package> exec wrangler versions list --env staging` and take
+the commit from the newest tagged version created before it. Otherwise match its
+version ID against the latest successful Deploy run's Deploy step log
+("Current Version ID"). Check that commit out clean and run
 `pnpm install --frozen-lockfile`. Then:
 
 ```sh
@@ -142,9 +147,14 @@ echoing them, and only after `pnpm install` (as CI does).
    the version it targets, so it still maps to that version's commit;
    `pnpm exec wrangler versions list --env=""` shows the tag and message of the
    recent versions. Resolve the tag with `git rev-parse <tag>^{commit}` and check it
-   matches the message when there is one. A version without a tag predates this
-   annotation: match its version ID against the Deploy step log ("Current Version
-   ID") of the latest Deploy run whose `production` job succeeded. If neither maps the
+   matches the message when there is one. A version without a tag comes from a
+   secret or settings change (`wrangler secret put` or `secret delete`; its `Source`
+   is `Secret Change`), which copies the code of the version live at the time but not
+   its annotations, or predates this annotation. For a secret change, take the commit
+   from the newest tagged version created before it in `versions list` (it shows the
+   10 most recent versions). For an older version, match its version ID against the
+   Deploy step log ("Current Version ID") of the latest Deploy run whose `production`
+   job succeeded. If none of these maps the
    live version to exactly one commit, stop: do not deploy a commit you cannot match
    to the live version; escalate on the incident issue. Otherwise check that commit
    out clean and run `pnpm install --frozen-lockfile`. Deploying it keeps the code
@@ -342,7 +352,9 @@ migration ([Cloudflare rollbacks](https://developers.cloudflare.com/workers/conf
   automatically and queues production for the reviewer. Either replaces a
   rollback: set the [deploy freeze](#deploy-freeze) (or land the fix), and do not
   approve a pending production deploy, until the incident is resolved.
-- Confirm with `wrangler deployments status` (it shows the rollback message) and
+- Confirm with `wrangler deployments status` (the deployment's `Source` is
+  `Rollback` and its `Message` is the rollback message; the version listed under it
+  keeps its own `Tag` and `Message`) and
   the staging/production smoke. On staging the rollback was live within about 6 s.
 
 **Staging smoke.** The `smoke:staging` script in `worker/package.json` runs the sync
