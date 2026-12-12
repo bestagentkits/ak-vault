@@ -85,6 +85,8 @@ export class VaultDurableObject extends DurableObject<Env> {
    * is acknowledged that the restore would discard.
    */
   private restorePending = false;
+  /** Tail of the genesis queue (`serializeGenesis`); in memory, as a genesis never outlives the instance. */
+  private genesisQueue: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -149,26 +151,56 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (!isMutation(req.op)) return this.read(req, auth);
       const replayed = req.op === 'lease.fetch' ? null : lookupIdempotent(this.sql, req);
       if (replayed) return replayed;
-      // Per-account vault cap: only a genesis of a vault that does not exist yet takes a slot.
-      const slot = req.op === 'genesis' && !this.vaultExists() ? auth.state.owner_account : null;
-      if (slot !== null) await reserveGenesisSlot(this.env, slot, req.vaultId);
-      try {
-        return this.ctx.storage.transactionSync(() => {
-          const result = this.mutate(req, auth);
-          // A fetched grant is delivered once: never copied into the idempotency store, so a
-          // lost response means a new lease (spec §9.6) and no ciphertext outlives the fetch.
-          if (req.op !== 'lease.fetch') storeIdempotent(this.sql, req, result);
-          return result;
-        });
-      } catch (err) {
-        this.membership.invalidate(); // the cached state may describe a rolled-back append
-        forgetLogHead(this.sql);
-        if (slot !== null && !this.vaultExists()) await releaseGenesisSlot(this.env, slot, req.vaultId);
-        throw err;
-      }
+      if (req.op === 'genesis') return await this.serializeGenesis(() => this.commitGenesis(req, auth));
+      return this.commit(req, auth);
     } catch (err) {
       return errorResult(toApiError(err));
     }
+  }
+
+  /** Run the mutation and store its idempotent answer in one transaction. */
+  private commit(req: VaultRequest, auth: Authorized): ApiResult {
+    try {
+      return this.ctx.storage.transactionSync(() => {
+        const result = this.mutate(req, auth);
+        // A fetched grant is delivered once: never copied into the idempotency store, so a
+        // lost response means a new lease (spec §9.6) and no ciphertext outlives the fetch.
+        if (req.op !== 'lease.fetch') storeIdempotent(this.sql, req, result);
+        return result;
+      });
+    } catch (err) {
+      this.membership.invalidate(); // the cached state may describe a rolled-back append
+      forgetLogHead(this.sql);
+      throw err;
+    }
+  }
+
+  /**
+   * Genesis with the per-account vault cap (spec §10): only a genesis of a vault that
+   * does not exist yet takes a slot, and one that stores nothing gives it back. Runs
+   * under `serializeGenesis`: the reserve and release RPCs let other requests in, so
+   * without it a failed genesis could release the slot a concurrent genesis of the same
+   * vault ID had been admitted on, and that vault would then be stored uncounted.
+   */
+  private async commitGenesis(req: VaultRequest, auth: Authorized): Promise<ApiResult> {
+    // An earlier genesis of this vault may have committed while this one waited.
+    const replayed = lookupIdempotent(this.sql, req);
+    if (replayed) return replayed;
+    const slot = this.vaultExists() ? null : auth.state.owner_account;
+    if (slot !== null) await reserveGenesisSlot(this.env, slot, req.vaultId);
+    try {
+      return this.commit(req, auth);
+    } catch (err) {
+      if (slot !== null && !this.vaultExists()) await releaseGenesisSlot(this.env, slot, req.vaultId);
+      throw err;
+    }
+  }
+
+  /** Genesis requests of this vault run one at a time, each to its end, release included. */
+  private serializeGenesis<T>(run: () => Promise<T>): Promise<T> {
+    const next = this.genesisQueue.then(run, run);
+    this.genesisQueue = next.catch(() => undefined);
+    return next;
   }
 
   /**

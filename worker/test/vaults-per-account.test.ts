@@ -9,6 +9,11 @@ import { reserveGenesisSlot } from '../src/vault/account-vault-cap.js';
 import { call, createDevice } from './helpers/api-client.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 
+/** Genesis with the wrap set left out: refused in the mutation step, after the slot is taken. */
+function badGenesis(fx: VaultFixture) {
+  return call(fx.owner, 'PUT', `/v1/vaults/${fx.vaultId}`, { event: fx.events[0] as unknown as JsonObject, wraps: [] });
+}
+
 async function fillAccount(account: string): Promise<VaultFixture[]> {
   const vaults: VaultFixture[] = [];
   for (let i = 0; i < LIMITS.vaults_per_account; i++) vaults.push(await VaultFixture.create('personal', account));
@@ -46,11 +51,23 @@ describe('vaults per account', () => {
     const account = `acct-${randomId()}`;
     for (let i = 0; i < LIMITS.vaults_per_account - 1; i++) await VaultFixture.create('personal', account);
     // The wrap set does not match the signed digest: refused in the mutation step, after the slot check.
-    const bad = VaultFixture.local('personal', account);
-    const res = await call(bad.owner, 'PUT', `/v1/vaults/${bad.vaultId}`, { event: bad.events[0] as unknown as JsonObject, wraps: [] });
+    const res = await badGenesis(VaultFixture.local('personal', account));
     expect(res.status).toBe(400);
     expect((await VaultFixture.local('personal', account).putGenesis()).status).toBe(201);
     expect((await VaultFixture.local('personal', account).putGenesis()).json.error.code).toBe('quota_exceeded');
+  });
+
+  it('a failed genesis never frees the slot of a concurrent genesis of the same vault', async () => {
+    const account = `acct-${randomId()}`;
+    // Each round races a refused and a valid genesis of one new vault ID. Every valid one
+    // must stay counted, so the round after the cap is refused.
+    for (let round = 0; round <= LIMITS.vaults_per_account; round++) {
+      const fx = VaultFixture.local('personal', account);
+      const [bad, good] = await Promise.all([badGenesis(fx), fx.putGenesis()]);
+      expect(bad.status).toBe(round < LIMITS.vaults_per_account ? 400 : 403);
+      if (round < LIMITS.vaults_per_account) expect(good.status).toBe(201);
+      else expect([good.status, good.json.error.code]).toEqual([403, 'quota_exceeded']);
+    }
   });
 
   it('fails closed when the account object cannot answer', async () => {
