@@ -1215,8 +1215,9 @@ removal whose `log_fence` is behind the current head (`409 conflict`: pull and
 re-sign) or ahead of it (`bad_request` with `error.reason` `log_fence_ahead`), or whose
 `log_head` is not the stored head at the fence (`bad_request` with `error.reason`
 `log_head_mismatch`). The server checks `log_head` only when `log_fence` equals its
-head, so after a verified pull a `log_head_mismatch` is evidence of a forked or
-substituted log, not a race. Right after the removal lands, the remover
+head, so a `log_head_mismatch` after a verified pull is not a race: the log the client
+verified and the log the server stores disagree at the fence (a forked or substituted
+log, or a head-computation fault on either side). Right after the removal lands, the remover
 MUST sign and post a checkpoint (§6, accepted while `rekey_required` is set) so other
 devices witness the log at the fence; the fence itself is the signed `log_fence`, so
 verification never depends on the server keeping that checkpoint.

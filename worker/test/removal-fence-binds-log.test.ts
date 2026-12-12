@@ -80,6 +80,7 @@ describe('change-log heads', () => {
     expect(wrongHead.status).toBe(400);
     expect(wrongHead.json.error).toEqual({ code: 'bad_request', message: 'log_head does not match the change log', reason: 'log_head_mismatch' });
     // An empty head at a fence above 0 is malformed: chain verification refuses it before the fence check.
+    // `toEqual` (not `toMatchObject`) on purpose: it asserts this refusal carries no `reason`.
     expect((await remove('')).json.error).toEqual({ code: 'bad_request', message: expect.any(String) });
     expect((await fx.get(fx.owner, '/membership')).json.membership.seq).toBe(1);
     expect((await remove((await fx.verifiedLogHeads())[1]!)).status).toBe(201);
