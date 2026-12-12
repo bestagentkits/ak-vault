@@ -65,9 +65,12 @@ The attack analysis is in the [threat model](./security/threat-model.md).
 This repository publishes Go module tags (`go/v*`); the CLI that users run is
 released from [bestagentkits/agentkit](https://github.com/bestagentkits/agentkit).
 The [Release Go module](../.github/workflows/release-go.yml) workflow publishes a
-GitHub release for each `go/vX.Y.Z` tag: pushing a tag releases it, and a manual
-run releases one named tag or, with no tag given, every `go/v*` tag that has none
-(tags pushed before the workflow existed are released that way). Each release is a
+GitHub release for each `go/vX.Y.Z` tag whose commit is on `main`: pushing a tag
+releases it, and a manual run releases one named tag or, with no tag given, every
+`go/vX.Y.Z` tag that has none (tags pushed before the workflow existed are released
+that way). GitHub starts no run for a push of more than three tags at once or for a
+tag created with the workflow token, so if a pushed tag got no release, run the
+workflow manually. Each release is a
 pre-release while sync is not GA, links this page and lists the commits under
 `go/` since the previous tag. Agent sessions cannot create releases themselves
 ([#220](https://github.com/bestagentkits/ak-vault/issues/220)); they push the tag
