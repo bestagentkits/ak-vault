@@ -1757,8 +1757,9 @@ devices that honor it, not what a vault member can decrypt (§3).
    ([#267](https://github.com/bestagentkits/ak-vault/issues/267)).
    `GET /v1/meta` `auth.proof_header` keeps the earlier name `AKV-Proof` during the
    transition, because released clients refuse any other value there; it becomes
-   `AKV-Auth-Proof` in the same revision that removes the earlier name. A client MUST
-   accept either value in `auth.proof_header` and send `AKV-Auth-Proof`.
+   `AKV-Auth-Proof` in the same revision that removes the earlier name. A client of this
+   revision MUST accept either value in `auth.proof_header`, and SHOULD send only
+   `AKV-Auth-Proof`.
 3. Live revocation: a request consults the revocation registry (revoked `sid`,
    revoked `did`, per-`sub` minimum `iat`). Registry errors fail closed (`503`).
    **Short-lived tokens** (`exp - iat` positive and at most 120 s; vector
