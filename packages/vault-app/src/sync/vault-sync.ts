@@ -2,7 +2,9 @@
  * Pull, verify and index the vault, all in memory. A session's first pull replays
  * from the start: the membership chain from the offer's trust anchor, the offer
  * checkpoint (signature, membership head, state digest at its log position),
- * this device's `device_add` with the SAS digest, the wraps delivered to it and
+ * this device's `device_add` with the SAS digest of its join form (committed
+ * `sas2Digest` with the offer's origin and trust anchor, or the uncommitted
+ * fallback's `sasDigest`), the wraps delivered to it and
  * every later rekey's wraps against their signed digests, then the whole change
  * log against the removal fences and the heads this device kept. Later pulls in
  * the same session continue from the snapshot's own cursor and fetch only the new
@@ -25,7 +27,6 @@ import {
   membershipEventHash,
   openItem,
   parseMembershipEvent,
-  sasDigest,
   unwrapFromDeviceAsync,
   validateProfile,
   verifyChangeLog,
@@ -51,7 +52,7 @@ import { AppError } from '../app-error.js';
 import type { Enrollment, StoredDevice, WitnessedState } from '../keys/device-store.js';
 import { deviceIdOf } from '../keys/webcrypto-device-keys.js';
 import type { AkvClient } from './akv-client.js';
-import { deviceRecordOf, sasInputOf } from './enroll.js';
+import { deviceRecordOf, enrollmentDigest } from './enroll.js';
 import type { LoggedRecord } from './history.js';
 import { validItemName, validMetaText } from './item-names.js';
 import { parseExpiresMs, parseRotationWorkflow, type RotationWorkflow } from './rotation.js';
@@ -224,9 +225,11 @@ export function verifyEnrollmentChain(events: readonly unknown[], device: Stored
 
   const selfId = deviceIdOf(device.keys);
   const expected = deviceRecordOf(device.account, device.keys);
-  const digest = sasDigest(sasInputOf(device, { vault_id: enrollment.vaultId, initiator: enrollment.initiator, nonce_i: enrollment.nonceI, nonce_j: device.nonceJ }));
+  // Committed codes: sas2Digest over the offer's origin and trust anchor; the uncommitted fallback: sasDigest.
+  const digest = enrollmentDigest(device, enrollment);
   // The device_add that answers this offer: after the offer checkpoint, by the
-  // offer's initiator, for exactly this device record, carrying the SAS digest.
+  // offer's initiator, for exactly this device record, carrying the SAS digest
+  // of the form this device used.
   const add = parsed.find(
     (e) =>
       e.type === 'device_add' &&
