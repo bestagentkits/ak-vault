@@ -123,8 +123,9 @@ wire   = {"v":1,"alg":"argon2id-xc20p","key_epoch":e,"s":b64,"t":t,"m":m,"p":p,"
 aad    = {"ctx":"akv1/pw-wrap","vault_id","key_epoch","t","m","p"}
 ```
 
-Sealing refuses a password with a code point unassigned in Unicode 15.0 (§11,
-"Passwords"). Defaults `t=3, m=65536, p=1`. Verifiers MUST reject `t<2`, `m<19456`, `p<1`,
+A client MUST run the portable-password check (§11, "Passwords") on a password the
+user chooses. Sealing does not run it, so a re-wrap with the password that just
+opened a wrap always succeeds. Defaults `t=3, m=65536, p=1`. Verifiers MUST reject `t<2`, `m<19456`, `p<1`,
 `m>1048576`. Clients re-wrap with current defaults after a successful unlock under
 weaker parameters (parameter upgrade). Test vectors use `t=2,m=19456,p=1`.
 
@@ -180,6 +181,10 @@ accepts it as an owner device. As an owner device it can then post a voluntary `
 under a key it chose, which makes it read everything written after that, and remove
 honest devices. The same holds for a new password: an old bundle copy still opens with
 the old password, so a client that replaces the password rotates the signing key too.
+A reseal with the password already in use (after a rekey, a removal or a recovery-key
+rotation) does not run the portable-password check of §11, so a password chosen before
+that check keeps resealing. A client runs the check only when the user chooses a new
+password: at genesis and on a password change.
 
 **Reads by a device outside membership (recovery identity).** The server returns the
 opaque bundle (`GET /v1/vaults/{vid}/recovery`) to a current owner device, and the
@@ -971,9 +976,10 @@ for sealing are `t=3`, `m=262144`, `p=1`. Salt and nonce come from a CSPRNG; onl
 inject fixed values.
 
 **Passphrase.** Sealing requires a non-empty well-formed string of at least 12 Unicode
-code points, all assigned in Unicode 15.0 (§11, "Passwords"), and at most 1024 bytes
-after NFC (`bad_request`); opening accepts any
-non-empty one of at most 1024 bytes. It is used as typed (NFC only): no case folding,
+code points and at most 1024 bytes after NFC (`bad_request`). A client MUST also run
+the portable-password check (§11, "Passwords") on a passphrase the user chooses.
+Sealing does not run it, so a reseal with the passphrase already in use still works.
+Opening accepts any non-empty one of at most 1024 bytes. It is used as typed (NFC only): no case folding,
 no trimming. A generated passphrase is 20 CSPRNG bytes as 32 Crockford base32 symbols
 (§11 alphabet, uppercase) in 8 groups of 4 joined by `-`, entered exactly as shown. A
 client MUST NOT accept the vault password or the account password as the backup
@@ -2203,17 +2209,28 @@ These resolve points the sections above leave open; the vectors in
   while a code point unassigned in 15.0 may gain a combining class or decomposition
   later and normalize differently in a client with newer tables (Go
   `golang.org/x/text` v0.34 links 15.0 tables below go1.27 and 17.0 from go1.27;
-  JavaScript uses its ICU version), which would lock the user out on the other client. So every sealing API
-  (`wrapWithPassword`, `sealRecoveryBundle`, `sealKitBackup` for the backup passphrase
-  of §3.12) refuses with `bad_request` a password that is not well formed (a lone
-  surrogate, invalid UTF-8) or holds a code point unassigned in 15.0, noncharacters
-  included, and refuses any password when its own normalization tables predate 15.0
-  (probe: NFC of `a` U+1E08F U+0316 is `a` U+0316 U+1E08F). Opening does not apply the
-  check, so a wrap sealed before it still opens wherever it did. The assigned-code-point
-  table is generated from `DerivedGeneralCategory-15.0.0.txt` by
+  JavaScript uses its ICU version), which would lock the user out on the other client.
+  The portable-password check (`checkPortablePassword` / `CheckPortablePassword`)
+  refuses with `bad_request` a password that is not well formed (a lone surrogate,
+  invalid UTF-8) or holds a code point unassigned in 15.0, noncharacters included. It
+  also refuses any password when its own normalization tables predate 15.0 (probe: NFC
+  of `a` U+1E08F U+0316 is `a` U+0316 U+1E08F). A client MUST run it when the user
+  **chooses** a password: the first password of a vault, a password change, and a new
+  backup passphrase (§3.12). It MUST NOT be a precondition of sealing with a password
+  already in use: a recovery bundle reseal after a rekey or removal (§3.5), a
+  parameter-upgrade re-wrap (§3.4) or a kit reseal. Those passwords were accepted
+  before the check existed, and refusing them would stop a removal halfway. So the
+  sealing APIs (`wrapWithPassword`, `sealRecoveryBundle`, `sealKitBackup`) and the
+  opening APIs do not run the check. A wrap or bundle sealed with an unpinned code
+  point opens and reseals wherever it did before. The guarantee that a password
+  normalizes identically everywhere therefore holds for passwords chosen through a
+  client that runs the check, not for every password a seal accepts. The
+  assigned-code-point table is generated from `DerivedGeneralCategory-15.0.0.txt` by
   `packages/protocol/scripts/unicode-assigned.ts` (vectors: `edge-cases.json`
   `password_unicode`: NFC and NFD spellings, a 15.0 mark that reorders, the table size,
-  and 16.0, 17.0, unassigned and noncharacter refusals).
+  16.0, 17.0, unassigned, noncharacter and lone-surrogate refusals, and
+  `legacy_wrap_opens`, a password wrap and a recovery bundle sealed with a Unicode 16.0
+  code point that open and reseal byte for byte).
 - **Key lengths:** an X25519 secret or public key, or an Ed25519 seed, that is not
   exactly 32 bytes is `bad_request` (key derivation, X25519, wrap and unwrap), never an
   untyped library error (vectors: `edge-cases.json`).
@@ -2393,8 +2410,9 @@ under an earlier revision does not verify and is reset rather than migrated.
 - **2026-11 (issue #242, ADR 0007 Proposed):** sandbox secret leases, additive: lease
   requests and grants (§3.14), the `leases` routes and the lease identity (§9.6, §9 item
   4), behind `VAULT_LEASES_ENABLED`. No existing wire body, route or vector changes.
-- **2026-12 (issue #11):** Ed25519 verification refuses a small-order `R` (§11), and
-  sealing APIs refuse a password holding a code point unassigned in Unicode 15.0, or any
-  password on a client whose NFC tables predate 15.0 (§11, "Passwords"). Opening is
-  unchanged. No existing vector changes; `edge-cases.json` gains the small-order `R`
-  and `password_unicode` vectors.
+- **2026-12 (issue #11):** Ed25519 verification refuses a small-order `R` (§11). Clients
+  run a portable-password check when the user chooses a password or backup passphrase.
+  The check refuses a code point unassigned in Unicode 15.0, or any password on a client
+  whose NFC tables predate 15.0 (§11, "Passwords"). Sealing and opening do not run it, so
+  reseals with an existing password are unchanged. No existing vector changes;
+  `edge-cases.json` gains the small-order `R` and `password_unicode` vectors.

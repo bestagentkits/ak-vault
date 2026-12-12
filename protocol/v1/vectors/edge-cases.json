@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Cross-implementation edge cases (spec §11). recovery_key_display_valid: decodeRecoveryKey(input) MUST return rk; recovery_key_display_invalid: decoding is ASCII-only and MUST fail. x25519_*: wrong-length keys MUST fail with bad_request (public key derivation, X25519, unwrapFromDevice, wrapToDevice with recipient.kx_pub b64 and ephemeral_secret). ed25519_valid: verifyObject(context, object, public_key) MUST succeed; ed25519_invalid: MUST fail with invalid_signature under strict RFC 8032 (S < L, canonical A and R, no small-order A, no small-order R as libsodium, cofactorless equation); all but s_not_reduced verify under a lenient ZIP-215 cofactored verifier, and small_order_r_* also satisfy the cofactorless equation. password_unicode: passwords are pinned to the code points assigned in Unicode unicode_version (assigned_code_points of them, General_Category not Cn); checkPortablePassword MUST accept each valid case, whose NFC is password_nfc, and MUST fail each invalid case with expect_error; every sealing API (wrapWithPassword, sealRecoveryBundle, sealKitBackup) applies it and opening does not. equivalent: derivePasswordKek MUST give kek for both password_nfd and password_nfc.",
+  "description": "Cross-implementation edge cases (spec §11). recovery_key_display_valid: decodeRecoveryKey(input) MUST return rk; recovery_key_display_invalid: decoding is ASCII-only and MUST fail. x25519_*: wrong-length keys MUST fail with bad_request (public key derivation, X25519, unwrapFromDevice, wrapToDevice with recipient.kx_pub b64 and ephemeral_secret). ed25519_valid: verifyObject(context, object, public_key) MUST succeed; ed25519_invalid: MUST fail with invalid_signature under strict RFC 8032 (S < L, canonical A and R, no small-order A, no small-order R as libsodium, cofactorless equation); all but s_not_reduced verify under a lenient ZIP-215 cofactored verifier, and small_order_r_* also satisfy the cofactorless equation. password_unicode: passwords are pinned to the code points assigned in Unicode unicode_version (assigned_code_points of them, General_Category not Cn); checkPortablePassword MUST accept each valid case, whose NFC is password_nfc, and MUST fail each invalid case with expect_error (password_utf16_hex, when present, spells a lone surrogate as UTF-16 code units; Go reads its WTF-8 bytes). Clients call it when the user chooses a new password; sealing (wrapWithPassword, sealRecoveryBundle, sealKitBackup) and opening do not. equivalent: derivePasswordKek MUST give kek for both password_nfd and password_nfc. legacy_wrap_opens: password fails checkPortablePassword, yet unwrapWithPassword(wrap.wire, vault_id, password) MUST return wrap.vk and openRecoveryBundle(bundle.wire, vault_id, password) MUST return bundle.vk and bundle.recovery_sign_pub; wrapWithPassword and sealRecoveryBundle with the listed inputs MUST reproduce each wire exactly.",
   "recovery_key_display_valid": [
     {
       "name": "lowercase_tab_separated",
@@ -420,7 +420,99 @@
         "name": "noncharacter_u10fffe",
         "password": "pass􏿾word",
         "expect_error": "bad_request"
+      },
+      {
+        "name": "lone_surrogate",
+        "password": "pass\ud800word",
+        "expect_error": "bad_request",
+        "password_utf16_hex": "0070006100730073d8000077006f00720064"
       }
-    ]
+    ],
+    "legacy_wrap_opens": {
+      "password": "legacy 🫩 pass",
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "wrap": {
+        "key_epoch": 1,
+        "vk": "X1FyimnriXZIAGsAvIZMLnQK9vxh7_IJeE081YCbrIk",
+        "salt": "hFIVnlar9tgOHO9hspfH9Q",
+        "nonce": "xSXYjsx854x6OCAf7iMsJ5iMJXQq7quw",
+        "t": 2,
+        "m": 19456,
+        "p": 1,
+        "wire": {
+          "v": 1,
+          "alg": "argon2id-xc20p",
+          "key_epoch": 1,
+          "s": "hFIVnlar9tgOHO9hspfH9Q",
+          "t": 2,
+          "m": 19456,
+          "p": 1,
+          "n": "xSXYjsx854x6OCAf7iMsJ5iMJXQq7quw",
+          "ct": "Qsub_RELtUYQzcLUyEj4s8GGFenpKsgqR0_FZ2UpPu2RUgklCEo05Ac1U3vEFVkg"
+        }
+      },
+      "bundle": {
+        "bundle_seq": 1,
+        "vk": {
+          "1": "ZDtsefX5mnNWixOnEN9qZ0nzAQe4Atv6rrlvP_Oftbc",
+          "2": "dO375e9JDQBnBick-VjsiR5sjnaH0_1wlCI-CIYcotw",
+          "3": "XAYsulVFnJlgamc70iNFY-vhfCmkIp934Jdcq8lPTiE"
+        },
+        "owner_sign_pub": "6HmixYpiJSFzQIgnT27y_mTRwBNlDQ-HiRJOPm32aXc",
+        "recovery_sign_sk": "ESy2y0LhP3dy8GHgVWzOAWvBMnXomjdusbG7gYKwhgU",
+        "recovery_sign_pub": "cicjpS4sa49tP_XHQxIU9fqmlEzg3-5zEAB9hXr8f3w",
+        "checkpoint": {
+          "v": 1,
+          "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+          "membership_seq": 8,
+          "membership_head": "iEkvmWkCxO682cyP6VF9PFQKn_5nvG1QmvBdSBkK0yI",
+          "log_seq": 1,
+          "state_digest": "lQ34iLBOGRlMJX0pCYcECOqg9xcveCOe5rv5EH7QhbA",
+          "key_epoch": 3,
+          "ts": 1767225600000,
+          "author": "HuCy7tB5ixWPisxMZQdTTA",
+          "sig": "uG9OiPeuKJ6yMMVKAtJYwFrbAPZ_DMPjOv57M9pRFmHuWMXXxpJgoXjT_bTItWe8BeLWHKdOLDICBPa1y6AeCA"
+        },
+        "rk": "mPemaQmAFrNYCNwnpvXSTd03L_BBa0rKLvAtkhyCU-I",
+        "bundle_key": "pAaTLwRZf0lgPabuUN0LnBSZcWsbNaXVlYYdJijzzCE",
+        "salt": "_VozgofKhgngRM8OQ7IVYw",
+        "nonces": {
+          "env": "X6E6XgHuTGWQHfJj2Am6hh85RTsEfNKr",
+          "pw": "Y5LixI_8Xt41-0gIwmwdj-DcRAnQtnFB",
+          "rk": "UdGDA0k60UYj9kwyBGJBZYnKaTFjD-Py"
+        },
+        "t": 2,
+        "m": 19456,
+        "p": 1,
+        "wire": {
+          "v": 1,
+          "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+          "bundle_seq": 1,
+          "pw": {
+            "v": 1,
+            "alg": "argon2id-xc20p",
+            "s": "_VozgofKhgngRM8OQ7IVYw",
+            "t": 2,
+            "m": 19456,
+            "p": 1,
+            "n": "Y5LixI_8Xt41-0gIwmwdj-DcRAnQtnFB",
+            "ct": "BXa7njHVVyT5qsFHcVk_NtLsiQfIY7FxjDgbXbRALv1Hfm969-X5N7XkGj15MzOE"
+          },
+          "rk": {
+            "v": 1,
+            "alg": "rk-xc20p",
+            "n": "UdGDA0k60UYj9kwyBGJBZYnKaTFjD-Py",
+            "ct": "hsTXslDlqwd3dPtE03J3enVQP0cAj21pV-xpFndTDH80alA4q2G110xKksd8wGv_"
+          },
+          "env": {
+            "v": 1,
+            "alg": "xc20p",
+            "kid": "bk",
+            "n": "X6E6XgHuTGWQHfJj2Am6hh85RTsEfNKr",
+            "ct": "mQ7zOH1k5tfSomSX9qVDvsDzb_6g8Q8DIS2z6_myFDA7Fm7c5HvyskdnTWD9WJdoBBaE69vJqFKICwrYA7lHlg83c8ZWxi9IFIGBhC4zbw_hAT8hKekEprbArcWXtsetrikLfF-qsps2N6zJERkS2KzVQ260PPP8YVOWglRMBDKjKC6s1Wh4TRK0GKQ3yIBKiFRcThFc1tWe3LAN-Lx_dkeoK65RTwncakmnjPp2X6nQVTPs6nyrpZ4WTvp41Wq0aWDHt3k-Ea6jFw9eL9xaaTc9xxyON9pccsrVxrYTzKeSCbJpIjsZPq59jR0Pst2NbFVK27dE8A_awHx0EkAD0sLt4ID24wiZtWXmN--EaXttmB0M0OpTLyHxTiMBcmj3jTvg2WP7Y4SnG_0CM2bfUwzgYvTio4uJ1Iv53S2gKHHsTtwgqftgac7NTGp96z83PLSLigUwWKLVdyU0DePDBy5YJ80E5Xcp4cWMVMNY3YIPqT-wFY6aqRnUUabzN8DPoMN87qLUsGfIMbDBAmA-tRF6uUOvXsbBDK4HNHA9Wab2ApXcc08L81iBfW4a5gK4YVnfR_4HKrNu_lWQ4D_22bJYtYIGmp9wCSfZEVvnv6zBZiucUAY32VZWg7ZM6KpZiza6352hHFkKydZDy7FBFpng5VMuMDFEM67z7F4dSI9iVFHuSxpXPh0EeJEX2e0ZbVaStXh3t_0M1cmge8aM4BRnnfchag5C_aSxXVBRcFECcsVp_bbqUoxckHGpyNbpIOQgN47aYyj2cCZsDRkrRelBMJHTLZ5AdApZU0JoG4bMSeZbRtcA1lLrvpAikWWM8h8Z0mazci7Ho_zulqXw8lFDW-hTkd0Of6Ng864JXxZs6NNlfthbVfymtjD1iwLv2DKjMXm38Ennw6axAyzKGWZW89JriAt0zu9221xH55pb0Y0DHI7xJ5ISy6ojp6amdBCyOF8vnXb8eIXY9GU"
+          }
+        }
+      }
+    }
   }
 }

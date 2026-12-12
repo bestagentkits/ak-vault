@@ -66,12 +66,19 @@ func normalizesUnicode15() bool {
 	return norm.NFC.String("a\U0001E08F̖") == "a̖\U0001E08F"
 }
 
-// CheckPortablePassword refuses a new password (or backup passphrase) that
-// would not normalize identically in every implementation: one that is not
-// valid UTF-8 or holds a code point unassigned in Unicode 15.0, or any password
-// when the linked normalization tables predate 15.0 (bad_request). Only
-// sealing calls it; opening keeps accepting any password, so nothing already
-// sealed is locked out.
+// CheckPortablePassword refuses a password (or backup passphrase) the user is
+// choosing that would not normalize identically in every implementation: one
+// that is not valid UTF-8 or holds a code point unassigned in Unicode 15.0, or
+// any password when the linked normalization tables predate 15.0
+// (bad_request).
+//
+// Call it when the user chooses a new password: a vault's first password, a
+// password change, a new backup passphrase. WrapWithPassword,
+// SealRecoveryBundle, SealKitBackup and the opening functions do not call it,
+// so a client that re-seals with the password it just opened with (a recovery
+// bundle reseal after a rekey, a parameter-upgrade re-wrap, a kit reseal) keeps
+// working for a password chosen before this check existed (spec §11,
+// "Passwords").
 func CheckPortablePassword(password, what string) error {
 	if !utf8.ValidString(password) {
 		return badRequest("%s must be valid UTF-8", what)

@@ -10,8 +10,11 @@ import {
   derivePasswordKek,
   isAssignedUnicode15,
   kxKeyPairFromSecret,
+  openRecoveryBundle,
   runtimeNormalizesUnicode15,
+  sealRecoveryBundle,
   unwrapFromDevice,
+  unwrapWithPassword,
   verifyObject,
   wrapToDevice,
   wrapWithPassword,
@@ -72,7 +75,43 @@ describe('edge-cases.json', () => {
   });
   it.each(named(pw.invalid))('refuses password %s', (_n, c: Vec) => {
     expectCode(() => checkPortablePassword(c.password), c.expect_error);
-    expectCode(() => wrapWithPassword({ vk: new Uint8Array(32), vaultId: 'AAAAAAAAAAAAAAAAAAAAAA', keyEpoch: 1, password: c.password }), c.expect_error);
+  });
+  it('refuses every lone surrogate, leading or trailing', () => {
+    for (const s of ['\ud800', 'a\udbff', '\udc00b', 'a\udfffb', '\ud83d']) {
+      expectCode(() => checkPortablePassword(`pass${s}word`), 'bad_request');
+      expectCode(() => checkPortablePassword(s), 'bad_request');
+    }
+    expect(() => checkPortablePassword('pass\ud83d\ude00word')).not.toThrow();
+  });
+
+  const legacy = pw.legacy_wrap_opens;
+  it('a wrap and a bundle sealed with a pre-pin password still open and re-seal', () => {
+    expectCode(() => checkPortablePassword(legacy.password), 'bad_request');
+    const w = legacy.wrap;
+    const params = { t: w.t, m: w.m, p: w.p };
+    expect(b64encode(unwrapWithPassword({ wrap: w.wire, vaultId: legacy.vault_id, password: legacy.password }).vk)).toBe(w.vk);
+    const rewrap = wrapWithPassword({ vk: b64decode(w.vk), vaultId: legacy.vault_id, keyEpoch: w.key_epoch, password: legacy.password, params, salt: b64decode(w.salt), nonce: b64decode(w.nonce) });
+    expect(rewrap).toEqual(w.wire);
+
+    const b = legacy.bundle;
+    const opened = openRecoveryBundle({ bundle: b.wire, vaultId: legacy.vault_id, password: legacy.password });
+    expect(Object.fromEntries(Object.entries(opened.vk).map(([e, k]) => [e, b64encode(k)]))).toEqual(b.vk);
+    expect(opened.recovery_sign_pub).toBe(b.recovery_sign_pub);
+    const resealed = sealRecoveryBundle({
+      vaultId: legacy.vault_id,
+      bundleSeq: b.bundle_seq,
+      vk: Object.fromEntries(Object.entries(b.vk as Record<string, string>).map(([e, k]) => [e, b64decode(k)])),
+      ownerSignPub: b.owner_sign_pub,
+      recoverySignSk: b64decode(b.recovery_sign_sk),
+      checkpoint: b.checkpoint,
+      password: legacy.password,
+      rk: b64decode(b.rk),
+      params: { t: b.t, m: b.m, p: b.p },
+      bundleKey: b64decode(b.bundle_key),
+      salt: b64decode(b.salt),
+      nonces: { env: b64decode(b.nonces.env), pw: b64decode(b.nonces.pw), rk: b64decode(b.nonces.rk) },
+    });
+    expect(resealed).toEqual(b.wire);
   });
   it('NFD and NFC spellings derive the same password KEK', () => {
     const e = pw.equivalent;

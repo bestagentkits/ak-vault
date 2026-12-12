@@ -63,11 +63,16 @@ export function runtimeNormalizesUnicode15(): boolean {
 }
 
 /**
- * Refuse a new password (or backup passphrase) that would not normalize identically in
- * every implementation: one holding a code point unassigned in Unicode 15.0, or any
- * password on a runtime whose normalization tables predate 15.0 (`bad_request`). Only
- * sealing calls this; opening keeps accepting any password, so nothing already sealed
- * is locked out.
+ * Refuse a password (or backup passphrase) the user is choosing that would not normalize
+ * identically in every implementation: one that is not well formed (a lone surrogate),
+ * holds a code point unassigned in Unicode 15.0, or any password on a runtime whose
+ * normalization tables predate 15.0 (`bad_request`).
+ *
+ * Call it when the user chooses a new password: a vault's first password, a password
+ * change, a new backup passphrase. The sealing and opening APIs do not call it, so a
+ * client that re-seals with the password it just opened with (a recovery bundle reseal
+ * after a rekey, a parameter-upgrade re-wrap, a kit reseal) keeps working for a password
+ * chosen before this check existed (spec §11, "Passwords").
  */
 export function checkPortablePassword(password: string, what = 'password'): void {
   if (typeof password !== 'string') fail('bad_request', `${what} must be a string`);

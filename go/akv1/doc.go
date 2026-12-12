@@ -43,9 +43,10 @@
 // Passwords: callers pass raw user input; DerivePasswordKEK normalizes it to
 // Unicode NFC (golang.org/x/text/unicode/norm) before Argon2id, matching the
 // TypeScript reference. Passwords that are not valid UTF-8 are CodeBadRequest.
-// Sealing (WrapWithPassword, SealRecoveryBundle, SealKitBackup) also calls
-// CheckPortablePassword: a code point unassigned in Unicode 15.0 is
-// CodeBadRequest (spec §11); opening does not.
+// Clients call CheckPortablePassword when the user chooses a new password or
+// backup passphrase: a code point unassigned in Unicode 15.0 is CodeBadRequest
+// (spec §11). Sealing and opening do not call it, so re-sealing with an
+// existing password always works.
 //
 // Membership (§4): VerifyMembershipChain, BuildGenesisEvent,
 // NextMembershipEvent, MembershipEventHash, ValidateWrapRecipients,

@@ -139,11 +139,6 @@ func normalizeKitPassphrase(passphrase string, seal bool) ([]byte, error) {
 	if seal && utf8.RuneCountInString(nfc) < KitBackupMinPassphraseCodePoints {
 		return nil, badRequest("backup passphrase is too short")
 	}
-	if seal {
-		if err := CheckPortablePassword(passphrase, "backup passphrase"); err != nil {
-			return nil, err
-		}
-	}
 	return []byte(nfc), nil
 }
 

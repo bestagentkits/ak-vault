@@ -14,11 +14,18 @@ import {
   SIGN_CONTEXT,
   UNICODE15_ASSIGNED_COUNT,
   checkPortablePassword,
+  computeStateDigest,
   concatBytes,
   decodeRecoveryKey,
   derivePasswordKek,
   encodeRecoveryKey,
   kxKeyPairFromSecret,
+  openRecoveryBundle,
+  sealRecoveryBundle,
+  signCheckpoint,
+  unwrapWithPassword,
+  verifyMembershipChain,
+  wrapWithPassword,
   signDetached,
   signingInput,
   signKeyPairFromSeed,
@@ -28,7 +35,8 @@ import {
   x25519Shared,
   type JsonObject,
 } from '../../src/index.js';
-import { alicePhone, b64, key32, negative, nonce, seed, VAULT_SHARED } from './fixtures.js';
+import { alicePhone, b64, BASE_TS, expectCode, id, key32, negative, nonce, recoverySign, seed, VAULT_SHARED } from './fixtures.js';
+import { sharedChain } from './membership.js';
 
 const Point = ed25519.Point;
 const L = Point.Fn.ORDER;
@@ -155,7 +163,9 @@ function ed25519Invalid(): Record<string, unknown>[] {
 /**
  * Passwords are pinned to the code points assigned in Unicode 15.0 (spec §11). Valid
  * cases normalize to password_nfc; equivalent spellings derive the same KEK; invalid
- * cases are refused by checkPortablePassword (and so by every sealing API).
+ * cases are refused by checkPortablePassword, which clients call when the user chooses
+ * a new password. Sealing and opening do not run it: legacy_wrap_opens seals a wrap and
+ * a recovery bundle with a password a client accepted before the pin.
  */
 function passwordUnicodeVectors(): Record<string, unknown> {
   const params = { t: 2, m: 19_456, p: 1 };
@@ -194,7 +204,75 @@ function passwordUnicodeVectors(): Record<string, unknown> {
       bad('unassigned_u0378', 'pass\u0378word'),
       bad('noncharacter_uffff', 'pass\uffffword'),
       bad('noncharacter_u10fffe', 'pass\u{10FFFE}word'),
+      // Not well formed: a lone surrogate has no UTF-8 form (Go reads its WTF-8 bytes).
+      { ...bad('lone_surrogate', 'pass\ud800word'), password_utf16_hex: utf16Hex('pass\ud800word') },
     ],
+    legacy_wrap_opens: legacyWrapVectors(),
+  };
+}
+
+function utf16Hex(s: string): string {
+  let out = '';
+  for (let i = 0; i < s.length; i++) out += s.charCodeAt(i).toString(16).padStart(4, '0');
+  return out;
+}
+
+/**
+ * A password wrap and a recovery bundle sealed with a password holding U+1FAE9 (assigned
+ * in Unicode 16.0), as a client accepted before the pin. checkPortablePassword refuses
+ * it, yet both open, and re-sealing with the same inputs reproduces them byte for byte.
+ */
+function legacyWrapVectors(): Record<string, unknown> {
+  const password = 'legacy \u{1FAE9} pass';
+  if (expectCode(() => checkPortablePassword(password)) !== 'bad_request') throw new Error('legacy password must fail checkPortablePassword');
+  const params = { t: 2, m: 19_456, p: 1 };
+  const vk = key32('edge/legacy/vk');
+  const salt = seed('edge/legacy/wrap-salt').slice(0, 16);
+  const wrapNonce = nonce('edge/legacy/wrap-nonce');
+  const wrapInputs = { key_epoch: 1, vk: b64(vk), salt: b64(salt), nonce: b64(wrapNonce), ...params };
+  const wrap = wrapWithPassword({ vk, vaultId: VAULT_SHARED, keyEpoch: 1, password, params, salt, nonce: wrapNonce });
+  if (b64(unwrapWithPassword({ wrap, vaultId: VAULT_SHARED, password }).vk) !== wrapInputs.vk) throw new Error('legacy wrap does not open');
+
+  const state = verifyMembershipChain(sharedChain);
+  const checkpoint = signCheckpoint(
+    {
+      vault_id: VAULT_SHARED, membership_seq: state.seq, membership_head: state.head, log_seq: 1,
+      state_digest: computeStateDigest([{ item_id: id('edge/legacy/item'), revision: 1, head: b64(seed('edge/legacy/head')) }]),
+      key_epoch: state.key_epoch, ts: BASE_TS, author: alicePhone.record.device_id,
+    },
+    alicePhone.signSecret,
+  );
+  const bundleVk: Record<string, Uint8Array> = {};
+  for (let e = 1; e <= state.key_epoch; e++) bundleVk[String(e)] = key32(`edge/legacy/vk${e}`);
+  const rk = seed('edge/legacy/rk');
+  const inject = {
+    bundleKey: key32('edge/legacy/bundle-key'),
+    salt: seed('edge/legacy/bundle-salt').slice(0, 16),
+    nonces: { env: nonce('edge/legacy/env'), pw: nonce('edge/legacy/pw'), rk: nonce('edge/legacy/rk-nonce') },
+  };
+  const bundle = sealRecoveryBundle({
+    vaultId: VAULT_SHARED, bundleSeq: 1, vk: bundleVk, ownerSignPub: alicePhone.record.sign_pub,
+    recoverySignSk: recoverySign.secretKey, checkpoint, password, rk, params, ...inject,
+  });
+  const opened = openRecoveryBundle({ bundle, vaultId: VAULT_SHARED, password });
+  return {
+    password,
+    vault_id: VAULT_SHARED,
+    wrap: { ...wrapInputs, wire: wrap },
+    bundle: {
+      bundle_seq: 1,
+      vk: Object.fromEntries(Object.entries(bundleVk).map(([e, k]) => [e, b64(k)])),
+      owner_sign_pub: alicePhone.record.sign_pub,
+      recovery_sign_sk: b64(recoverySign.secretKey),
+      recovery_sign_pub: opened.recovery_sign_pub,
+      checkpoint,
+      rk: b64(rk),
+      bundle_key: b64(inject.bundleKey),
+      salt: b64(inject.salt),
+      nonces: { env: b64(inject.nonces.env), pw: b64(inject.nonces.pw), rk: b64(inject.nonces.rk) },
+      ...params,
+      wire: bundle,
+    },
   };
 }
 
@@ -277,7 +355,7 @@ export function edgeCaseVectors(): Record<string, unknown> {
   return {
     version: 1,
     description:
-      'Cross-implementation edge cases (spec §11). recovery_key_display_valid: decodeRecoveryKey(input) MUST return rk; recovery_key_display_invalid: decoding is ASCII-only and MUST fail. x25519_*: wrong-length keys MUST fail with bad_request (public key derivation, X25519, unwrapFromDevice, wrapToDevice with recipient.kx_pub b64 and ephemeral_secret). ed25519_valid: verifyObject(context, object, public_key) MUST succeed; ed25519_invalid: MUST fail with invalid_signature under strict RFC 8032 (S < L, canonical A and R, no small-order A, no small-order R as libsodium, cofactorless equation); all but s_not_reduced verify under a lenient ZIP-215 cofactored verifier, and small_order_r_* also satisfy the cofactorless equation. password_unicode: passwords are pinned to the code points assigned in Unicode unicode_version (assigned_code_points of them, General_Category not Cn); checkPortablePassword MUST accept each valid case, whose NFC is password_nfc, and MUST fail each invalid case with expect_error; every sealing API (wrapWithPassword, sealRecoveryBundle, sealKitBackup) applies it and opening does not. equivalent: derivePasswordKek MUST give kek for both password_nfd and password_nfc.',
+      'Cross-implementation edge cases (spec §11). recovery_key_display_valid: decodeRecoveryKey(input) MUST return rk; recovery_key_display_invalid: decoding is ASCII-only and MUST fail. x25519_*: wrong-length keys MUST fail with bad_request (public key derivation, X25519, unwrapFromDevice, wrapToDevice with recipient.kx_pub b64 and ephemeral_secret). ed25519_valid: verifyObject(context, object, public_key) MUST succeed; ed25519_invalid: MUST fail with invalid_signature under strict RFC 8032 (S < L, canonical A and R, no small-order A, no small-order R as libsodium, cofactorless equation); all but s_not_reduced verify under a lenient ZIP-215 cofactored verifier, and small_order_r_* also satisfy the cofactorless equation. password_unicode: passwords are pinned to the code points assigned in Unicode unicode_version (assigned_code_points of them, General_Category not Cn); checkPortablePassword MUST accept each valid case, whose NFC is password_nfc, and MUST fail each invalid case with expect_error (password_utf16_hex, when present, spells a lone surrogate as UTF-16 code units; Go reads its WTF-8 bytes). Clients call it when the user chooses a new password; sealing (wrapWithPassword, sealRecoveryBundle, sealKitBackup) and opening do not. equivalent: derivePasswordKek MUST give kek for both password_nfd and password_nfc. legacy_wrap_opens: password fails checkPortablePassword, yet unwrapWithPassword(wrap.wire, vault_id, password) MUST return wrap.vk and openRecoveryBundle(bundle.wire, vault_id, password) MUST return bundle.vk and bundle.recovery_sign_pub; wrapWithPassword and sealRecoveryBundle with the listed inputs MUST reproduce each wire exactly.',
     recovery_key_display_valid: display.valid,
     recovery_key_display_invalid: display.invalid,
     ...x25519Vectors(),

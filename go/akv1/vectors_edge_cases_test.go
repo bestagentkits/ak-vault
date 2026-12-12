@@ -3,6 +3,7 @@ package akv1
 import (
 	"crypto/ed25519"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"unicode"
 
@@ -77,12 +78,17 @@ func checkEdgeCases(t *testing.T, f *rec, n *counter) {
 		n.add(1)
 	}
 	for _, c := range pw.recs("invalid") {
-		expectCode(t, c, CheckPortablePassword(c.str("password"), "password"))
-		_, err := WrapWithPassword(WrapWithPasswordArgs{VK: make([]byte, 32), VaultID: "AAAAAAAAAAAAAAAAAAAAAA", KeyEpoch: 1, Password: c.str("password")})
-		expectCode(t, c, err)
+		password := c.str("password")
+		if c.has("password_utf16_hex") {
+			// A lone surrogate has no UTF-8 form; Go receives its WTF-8 bytes.
+			password = string(wtf8FromUTF16Hex(t, c.path, c.str("password_utf16_hex")))
+		}
+		expectCode(t, c, CheckPortablePassword(password, "password"))
 		c.done()
 		n.add(1)
 	}
+	checkLegacyPasswordWraps(t, pw.obj("legacy_wrap_opens"))
+	n.add(1)
 	eq := pw.obj("equivalent")
 	params := ArgonParams{T: eq.i64("t"), M: eq.i64("m"), P: eq.i64("p")}
 	for _, k := range []string{"password_nfd", "password_nfc"} {
@@ -160,5 +166,87 @@ func TestCanonicalPointEncoding(t *testing.T) {
 	// S must be strictly below L.
 	if lessLE(ed25519L, ed25519L) || !lessLE(mustHex("ecd3f55c1a631258d69cf7a2def9de1400000000000000000000000000000010"), ed25519L) {
 		t.Error("lessLE boundary is wrong")
+	}
+}
+
+// checkLegacyPasswordWraps proves that a wrap and a recovery bundle sealed with
+// a password CheckPortablePassword refuses still open, and that re-sealing with
+// that password (what a client does after a rekey or a parameter upgrade)
+// reproduces them exactly.
+func checkLegacyPasswordWraps(t *testing.T, l *rec) {
+	t.Helper()
+	password := l.str("password")
+	if CodeOf(CheckPortablePassword(password, "password")) != CodeBadRequest {
+		t.Errorf("%s: CheckPortablePassword accepted the pre-pin password", l.path)
+	}
+	vaultID := l.str("vault_id")
+
+	w := l.obj("wrap")
+	vk, _ := mustOK3(UnwrapWithPassword(w.raw("wire"), vaultID, password))(t, w.path+" open")
+	eqStr(t, w.path+" vk", B64Encode(vk), w.str("vk"))
+	rewrap := mustOK(WrapWithPassword(WrapWithPasswordArgs{
+		VK: w.b64("vk"), VaultID: vaultID, KeyEpoch: w.i64("key_epoch"), Password: password,
+		Params: ArgonParams{T: w.i64("t"), M: w.i64("m"), P: w.i64("p")}, Salt: w.b64("salt"), Nonce: w.b64("nonce"),
+	}))(t, w.path+" rewrap")
+	eqJSON(t, w.path+" wire", rewrap.JSONValue(), w.raw("wire"))
+	w.done()
+
+	b := l.obj("bundle")
+	opened := mustOK(OpenRecoveryBundle(OpenRecoveryBundleArgs{Bundle: b.raw("wire"), VaultID: vaultID, Password: password}))(t, b.path+" open")
+	vkRec := b.obj("vk")
+	vks := map[int64][]byte{}
+	for k := range vkRec.m {
+		e, err := strconv.ParseInt(k, 10, 64)
+		if err != nil {
+			t.Fatalf("%s: bad epoch key %q", vkRec.path, k)
+		}
+		vks[e] = vkRec.b64(k)
+		eqStr(t, vkRec.path+"."+k, B64Encode(opened.VK[e]), vkRec.str(k))
+	}
+	if len(opened.VK) != len(vks) {
+		t.Errorf("%s: opened %d epochs, want %d", b.path, len(opened.VK), len(vks))
+	}
+	vkRec.done()
+	eqStr(t, b.path+" recovery_sign_pub", opened.RecoverySignPub, b.str("recovery_sign_pub"))
+	nonces := b.obj("nonces")
+	resealed := mustOK(SealRecoveryBundle(SealRecoveryBundleArgs{
+		VaultID: vaultID, BundleSeq: b.i64("bundle_seq"), VK: vks, OwnerSignPub: b.str("owner_sign_pub"),
+		RecoverySignSK: b.b64("recovery_sign_sk"), Checkpoint: mustOK(ParseCheckpoint(b.raw("checkpoint")))(t, b.path),
+		Password: password, RK: b.b64("rk"), Params: ArgonParams{T: b.i64("t"), M: b.i64("m"), P: b.i64("p")},
+		BundleKey: b.b64("bundle_key"), Salt: b.b64("salt"), NonceEnv: nonces.b64("env"), NoncePW: nonces.b64("pw"), NonceRK: nonces.b64("rk"),
+	}))(t, b.path+" reseal")
+	nonces.done()
+	eqJSON(t, b.path+" wire", resealed, b.raw("wire"))
+	b.done()
+	l.done()
+}
+
+// TestCheckPortablePasswordRefusesInvalidUTF8 covers byte strings that JSON
+// vectors cannot carry: stray continuation bytes, 0xff, truncated and overlong
+// sequences, and a surrogate encoded as UTF-8.
+func TestCheckPortablePasswordRefusesInvalidUTF8(t *testing.T) {
+	for _, bad := range []string{"pass\xffword", "\xff", "pass\x80word", "pass\xe2\x82", "pass\xc0\xafword", "pass\xed\xa0\x80word", "pass\xf4\x90\x80\x80word"} {
+		if err := CheckPortablePassword(bad, "password"); CodeOf(err) != CodeBadRequest {
+			t.Errorf("%q: want bad_request, got %v", bad, err)
+		}
+	}
+	if err := CheckPortablePassword("pass\U0001F600word", "password"); err != nil {
+		t.Errorf("assigned emoji refused: %v", err)
+	}
+}
+
+// TestSealKitBackupKeepsPrePinPassphrase proves that sealing a kit backup does
+// not run CheckPortablePassword, so a client can re-seal with a passphrase the
+// user chose before the Unicode 15.0 pin.
+func TestSealKitBackupKeepsPrePinPassphrase(t *testing.T) {
+	passphrase := "legacy backup \U0001FAE9 phrase"
+	if CodeOf(CheckPortablePassword(passphrase, "backup passphrase")) != CodeBadRequest {
+		t.Fatal("CheckPortablePassword accepted a Unicode 16.0 code point")
+	}
+	kit := KitBackupKit{VaultID: RandomID(), Account: "acct_test", VaultOrigin: "https://vault.example.test", RecoveryKey: B64Encode(GenerateRecoveryKey())}
+	file := mustOK(SealKitBackup(KitBackupSealArgs{Kit: kit, RecoverySignPub: B64Encode(make([]byte, 32)), Passphrase: passphrase, Params: ArgonParams{T: 3, M: 65536, P: 1}}))(t, "seal")
+	got := mustOK(OpenKitBackup(mustOK(KitBackupFileBytes(file))(t, "bytes"), passphrase, KitBackupExpected{Account: kit.Account}))(t, "open")
+	if got != kit {
+		t.Fatal("opened kit differs")
 	}
 }

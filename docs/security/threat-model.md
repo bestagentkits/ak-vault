@@ -199,12 +199,18 @@ These are accepted and must be stated wherever the guarantees are described:
   between their own devices, and no flow may relay them through the Worker or another
   service; a relayed flow needs the committed codes on both sides
   ([spec §3.8](../protocol/v1/spec.md#38-enrollment-codes)).
-- **Passwords sealed before the Unicode pin.** Sealing refuses a password or backup
-  passphrase with a code point unassigned in Unicode 15.0, so a new wrap opens on every
-  client. Opening is not checked: a wrap sealed earlier with such a code point (for
-  example a Unicode 16.0 emoji) opens only on clients whose NFC tables agree with the
-  sealing client's, until it is re-wrapped with a portable password
-  ([spec §11](../protocol/v1/spec.md#11-clarifications-fixed-by-the-reference-implementation-normative)).
+- **Passwords chosen before the Unicode pin.** A client checks a password or backup
+  passphrase the user chooses and refuses a code point unassigned in Unicode 15.0, so a
+  newly chosen password opens on every client. The check runs at password entry, not
+  inside sealing. A reseal or re-wrap with the password already in use (the recovery
+  bundle reseal that ends every removal, a parameter upgrade) must keep working, or a
+  removal would stop halfway with a bundle that cannot enroll a device. So a password
+  chosen earlier with such a code point (for example a Unicode 16.0 emoji) keeps
+  sealing and opening. It opens only on clients whose NFC tables agree with the sealing
+  client's, until the user changes it. A client that skips the check at entry gets no
+  portability guarantee for that password
+  ([spec §11](../protocol/v1/spec.md#11-clarifications-fixed-by-the-reference-implementation-normative);
+  vectors: `edge-cases.json` `password_unicode.legacy_wrap_opens`).
 - Recovery kit email backup (ADR 0005): the file is only as strong as the backup
   passphrase, since anyone who obtains the file can guess it offline. A mailbox
   holder can also sign in by email OTP, so a weak passphrase turns the mailbox into
