@@ -1527,26 +1527,54 @@ and every reader shares this envelope (the `ak` CLI defines the types below):
 - `type` is 1 to 64 bytes of `[a-z0-9_]`, starting with a letter.
 - `device_id` is the opaque ID (§2) of the device that acted; `ts` is a non-negative
   safe integer in unix milliseconds.
-- Other fields depend on `type`. Events name items and devices by opaque ID only,
+- Other fields depend on `type`. Events name items, devices and sealed operations by
+  opaque ID only, and a member account as the membership log (§4) already names it;
   never a secret name, value, profile text, token, key or recovery material
   (data classification: audit).
 
-Types defined today, each with the fields it carries besides the envelope:
-`item_put`, `item_delete`, `conflict_settled` (`item_id`, `revision`);
-`device_add`, `device_remove` (`subject_device_id`); `rekey`, `recover`,
-`recovery_rotate` (none); `profile_invalid` (`item_id`, `revision`);
-`profile_provenance_invalid` (`item_id`, `revision`, `field`);
-`sealed_applied` (`sealed_id`, `client_id`, `item_id` when it wrote one) and
-`sealed_refused` (`sealed_id`, `client_id`); `mcp_call` (`client_id`, `tool`,
-`outcome`). The `ak` CLI parses each of these strictly: a field its type does not
-carry, or a malformed one, makes it refuse the entry.
+Types defined today, each with the fields it carries besides the envelope (every
+listed field is required unless marked optional):
+
+| Type | Fields |
+|---|---|
+| `item_put`, `item_delete`, `conflict_settled`, `profile_invalid` | `item_id`, `revision` |
+| `profile_provenance_invalid` | `item_id`, `revision`, `field` |
+| `device_add`, `device_remove` | `subject_device_id` |
+| `rekey`, `recover`, `recovery_rotate` | none |
+| `member_add` | `account`, `role`, `subject_device_ids` (at least one) |
+| `role_set` | `account`, `role`, `previous_role` |
+| `member_remove` | `account`, `subject_device_ids` (possibly empty) |
+| `sealed_applied` | `sealed_id`, `client_id`, `item_id` (optional: absent for a write kept local) |
+| `sealed_refused` | `sealed_id`, `client_id` |
+| `mcp_call` | `client_id`, `tool`, `outcome` |
+
+Field formats: `item_id`, `subject_device_id` and `sealed_id` are opaque IDs (§2);
+`revision` is a safe integer `>= 1`; `field` is one of the profile keys (§5.1);
+`account` is a string of 1 to 256 UTF-16 code units (as in §4); `role` and
+`previous_role` are `owner`, `editor` or `reader`; `subject_device_ids` holds at most
+256 opaque IDs in strictly ascending byte order (so none repeats); `client_id` is 1 to
+256 bytes of printable ASCII (0x20–0x7E, as in §3.6); `tool` is a relay tool (§9.7);
+`outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
+`duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
+`pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+
+A reader parses a defined type strictly: a missing or malformed field, or a field its
+type does not carry (unknown fields included), is `bad_request` and the entry is
+refused (`parseAuditEvent`; vectors: `audit.json` `events`, and the chain case
+`every_event_type`, which seals one event of every defined type and one unknown type).
+Adding a field to a defined type is therefore a protocol change. Readers released
+before this table refuse entries that carry a field they do not know (for example
+`subject_device_id` on `device_add`); item sync is unaffected.
 
 **Unknown types.** A reader MUST accept an event whose `type` it does not define when
 its envelope is well formed, keep only `type`, `device_id` and `ts`, and read no other
 field. It MUST NOT skip or reject the entry or the chain: a newer writer's event type
 never stops an older device from verifying or appending. A new type needs no
 protocol change; a writer MUST choose a name no existing type uses, and MUST NOT
-reuse a defined name with another field set. For example, a `rotation_started`
+reuse a defined name with another field set. A reader MUST NOT infer meaning from the
+fields of an unknown type: the type name alone says what an event is, so an entry
+cannot present a defined event under another name, and a defined name cannot carry
+extra fields past a strict reader. For example, a `rotation_started`
 event from another writer is an unknown type to the CLI, which keeps its envelope only.
 The browser dashboard writes `rotation_started`, `rotation_vault_written`,
 `rotation_revoked`, `rotation_paused`, `rotation_resumed`, `rotation_failed`,
@@ -2243,6 +2271,9 @@ These resolve points the sections above leave open; the vectors in
   above `minKeyEpoch`, and a `kid` that is not an epoch tag are `bad_request`; a substituted, reordered or relabelled decryptable entry is
   `decrypt_failed` (vectors: `audit.json`). `parseAuditEventEnvelope(event)` checks the
   event envelope of a decrypted entry (§7.1) and returns `{type, device_id, ts}`.
+  `parseAuditEvent(event)` also checks the fields of a defined type and returns
+  `{type, device_id, ts, known, fields}`: `known` is false and `fields` empty for a type
+  §7.1 does not define.
 - **Transport proof:** `ts` is unix milliseconds, `jti` is b64 of 16 random bytes,
   `htm` is an uppercase method and `htu` is compared exactly. The proof blob MUST be
   canonical. Bad signature → `invalid_signature`; every other proof failure →
@@ -2372,3 +2403,8 @@ under an earlier revision does not verify and is reset rather than migrated.
 - **2026-11 (issue #242, ADR 0007 Proposed):** sandbox secret leases, additive: lease
   requests and grants (§3.14), the `leases` routes and the lease identity (§9.6, §9 item
   4), behind `VAULT_LEASES_ENABLED`. No existing wire body, route or vector changes.
+- **2026-12 (issue #38):** audit event fields (§7.1): the field set and formats of every
+  defined event type, including the `member_add`, `role_set` and `member_remove` audit
+  events the `ak` CLI writes, and the reference parser `parseAuditEvent` with vectors
+  for each type and its rejections. It records what the CLI already writes and reads;
+  no envelope, chain or existing vector changes.

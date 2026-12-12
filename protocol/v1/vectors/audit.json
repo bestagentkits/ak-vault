@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid \"e<k>\" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8(\"akv1/audit-key\\n\") || cjson({key_epoch:k}), L=32), aad {ctx:\"akv1/audit\",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or \"\" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {\"v\":1,\"type\",\"device_id\",\"ts\",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).",
+  "description": "Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid \"e<k>\" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8(\"akv1/audit-key\\n\") || cjson({key_epoch:k}), L=32), aad {ctx:\"akv1/audit\",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or \"\" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {\"v\":1,\"type\",\"device_id\",\"ts\",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).",
   "vault_keys": {
     "1": "gGtc7hJFAI6czIKzOotuZ7BCXFMAxOIg196lr0lEtgI",
     "2": "TDWG7GxVRqkmFq-xOidfIBXaueFf9tPZQPdUg3xpcrE"
@@ -450,6 +450,365 @@
       "witnessed": null,
       "events": [],
       "head": null
+    },
+    {
+      "name": "every_event_type",
+      "entries": [
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "caiGrclZLOIS9uIuVOjFCJOpAo8IL1eD",
+          "ct": "AYX8vyfxvyDJu2-q7qfXqOGODqT-BGz_zgo7aSR18hAjUhOTGWOwV6ZTihQrrrUfy8GT4swql7lHtDrd3uQO2qMXNb_z6oKsgvK4cQDutL2fwEdSoWVneFy4Bo8aOFthwTcYrKpWgJT8L3Hn0Nn4U3ANNuTKjL5kKjSqzqJLzs-rPWAXHd2VTo1WRh3OvLJSNg"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "5TUOwz9Ea6k8Vtcdp2s467PZ2Kb5cvXF",
+          "ct": "aXIiSqS9Y-b6E6jkUSSFA1nrPLiro1rLjLl82OdyUfOsO5zv1mPeNJ1kQ19TvthJtXdlAf0qi-ARJWSDEkm70Nx_BVgodi7JHE7sfpsbRxHMy62KNuNc1fpoFtH_EE4h9CSXrzGC8pMSTXPPHjJLb2Ra-Rdtt_mmEnQix91j-QamtOwq1iIH_80rvLGb9BXx4w6UAg"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "2dvEwy0yc5Z4tHBKDOhDkWl4lC8S_f0R",
+          "ct": "IyoaPiCaYGrkFnuDsF5uz5UP9xU9Nqsa1QFhzI2iAZicxZxpZLWlp1d9P0EOCf8UsXtZSY7XegEXmye09BwFouUTUq0qY_K1t92Ots7V9lhu9ROUvSvloMdcOZqAg33mndtttNjzUot05tRAR8kwm4NvbwejST_Oo4EvqHSOLPkagSEx_2awXdC2NjgkQFYkyx53DmbuXVNM"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "K6KVYQUmcmiF0R9kCtRqnJMzjuAV9UCK",
+          "ct": "lBrbe6_SgdyH22ki_yuk6xSjokfipyLPXW-PIvz4KkpXyV3lzz9J7Wk7n2iPpjkKwEyc4tgCr4lgiSzTNL7xlHMi4ZvYbaP7JnRK1M5rTFyIcLhiDV-EMBahBCAxKaiewFi-vqZvXR6MUT0Ystx-MTabCuuL3-ntInVRaqb8u0lZixF2gQV0KG0MeUkn8BMd"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "7kHs6J_JwI1iPjh83ZK3TPBDCAy4SBev",
+          "ct": "6gmA5h4Od5P65SEwuT8sb-mMq-UQZyy2-R7C9b1Yr2PWUYhxI11I-qVkMeZ9jLdUGPO_30yzFiC3s-KyhHpLnCUIsSD8ZRdj_kKBAWV0Q3y03gQ5G2A6ba1J2gOxN7Zafq2TFqOd5oXW8MZdm3SP4Xh77dqeTrKDlgoXxmlUNNqrKctSoElgkbN34NT9MzN-XH8Q"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "xHfp8LeF-Qgeh_10e9VXLBPuIDsrBxjy",
+          "ct": "RKFB7P_eDwoRI4nUuELmLYSqen01RO0QZJv5W2zZC0meAmCcxJB4wLPxml9_7_jkLmwie2D7kto9bGI3BQ-QQStMtZ14I7wl0yLJTHIZoKOyVeq-2O6d-jNmsz_5Cw"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "S1t5JC-j5fESSbadg6FqjEeJ5UpDhLHB",
+          "ct": "c5iu2Bx0xaw-YqyanqRogBtuVf1GYakXIZiyGgJkn88L_RS1CwhVk1OlwKB0xNv-Wj3Cqs3lVpuB8L8jI_wcocbpoyJUtM29FHbbvLTQZYcTU3uetf-qf_AY6bWT73am"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "1SZ7q7oUsklHGv6p_Isyyb5peUgI8WTz",
+          "ct": "OTktp6oEQlE5RRV8C8y6V2ii8H9p_rr5Bx9YuFxINnXP57YZx99J5e30senIxkOXKuUh1EdmhawD-cMLI1K1L23gV7U8YzTVuBXtBk4xCeIKAZcXZD3pj5MDOcBAox1OxKHGMi356mM"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "zEItURplyPmR42fXNh-5Cw3FR5UT4rdb",
+          "ct": "lPM_kxdtyEChCFsFfm7d7O-zPX6tqwWdqYov1moaKUdj4cWJMVSIGqkxWLaWWqyZHe2cpP_ZG1qNpsYwS94YFsL8Da-kocvchH7QQ0Gf1UT6TS428vkBaKU1KiG0DTD3ekHBTOJ5CYQIzihakZ0buj1jDAhWfsIL57bw0Zrj4VsJ6HnQZIN_ZnsyMa4zIwlWxE7KufVyUSQ9hvDcU1LRlOVkMawJfaQj8yb_wdBMq2zS3mRq88v-K30x6ym0xXtiaPoUzpOus0A1tVQ5D6ul5Lw8sA"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "p83bRC9Q8zcwUyIt9ryUQLp0PKGg2xJh",
+          "ct": "tZrwwM5H9I6ZadVKlEoYdqGKj4WZN8W97TQoTf4plh7fH25P9808GGI-WWLbMQPmY_gv0dV5JKP_SVbAvwfrzt8jPXRV3Y3Fo4LixBwTXPu6JStFFd8_4-OVyv7-LLTNLXpvceWO4yqyPehFvC4ZrsAaKp2Vr7is7YrEekwdEUUq8K-HHOXN3uSjbuP-UcGZw0lpyUnidZ2lergOxm27m8Q"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "lR_Aj1zH7bHZnDiEgs8mpkYpSvhg-YNk",
+          "ct": "Q4A-hC9SOAPJDtqHDxzoF_S03QhQXbFPajwCuxHjgUNq2yRQOAjM_Il8dJzEhvoMSt534cW7-IYgWDEF2p_pAJVhXN1zgiFQAGqXvIlqvooYXuCki-TWcXQg3wefhVIdlpmsBTc2QEFcfrrz0FGuNejGyCz1-023DFMKn2pm7Q6r066KmpMhI3135tnbEbsYVf2CS4AscS5hTeQvVMoWF5vL-zPZKyT_H_Gkyscma2n3nL16zE8E8MIIRrehkrkYPMvTTRJM"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "8zwzjgMdIiLLtqwkREogd7GrbNvjVthX",
+          "ct": "zOdo4v01OVt8xJuDoj7lmQKyWzTg1HE3kIv2TZAQEhbWOh94ixmE_f9Ho-05_E2l5Fe3jtWYlV8qQQPuDGJ6XZbTcXLwAqr5OiOBmifzaz0ZFVJdEQTyS3N5ugOf0NrwA2fCYlB36--30yXpY6Tre5ULlHBz6QQHLHNiij0YG3nNyl4xj-khfw82RTtrW7tYjVdhyZOhGlY"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "-Uv2cI6oVugIoMZn8_XLtZWnVieDBvmw",
+          "ct": "9z40r_ghzdGWkEPk6BWBbTVqzUFo89kaHEGi5ZhMFrrPPsnMGcx0aqhkOq-J5X_IXqWUHEcvKlZtZgKJ_-q1esOI9_HBZA3Q4nAeWUl1RaGZKYaftuX_QDHizz5pppWAsVOGmte76DozqDk3Ri87ArKBQU_ZPy8Ot_CBo9IYbHQhYBjVpZVT2ldevfQ0NEn5QeP3sIYZuhOI-iJ_snbsTdonCoSXdq4MnpanRY0cTFqzUZns5I3Kjw"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "m15PvdW6EcRApjWD9vk8DqwfwZ-H3FHV",
+          "ct": "0shVGO-dRuDK-kHb-OC11FhKKUC5h-L0I5At45rSJyi1wjV_VL-LMXFHA69b4kk3bJ44-ymphgloyJY4BUkEPkSTKPbhyl4nNLw1wV5NrwCI_ZxK6A9kcSOTR63m73Go9JcS8tTsDCgaspzzlEd86LZpGDrKhCydHTFhvYyleoTjiiFFvHbAFWiLHP0j9N489P7yfiUUHYFwwhX-nWruUV4DftsqjM4LNHXkRmkVEL3BFV8jzmkdvzfPtJ8U6vlscZNF5E-mQTx4pSuI2xHniT7G"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "ubXea-S236o86omgIItC577CR8zfX4rv",
+          "ct": "7doxEJvHZqYSpsirr_wauc18EhEPWDXo1XgPZWcrd8PWMK1Kold_3DPZhGe5dJpLluQ-ogwxm-1QAFWOTFt45D-tNh5ICetktaQQyUPDLVyXKx-M3tmaoMFDBYfjfFbvYR2M1OHu8XGnqCwmq_kx6mHYuPfRuvMLkjWQqkGAvhBVL_H1cYHPuclLeHb6U4ONMcdqyQmZdxZMvWo8hkQfwArHuBEQl5tprkstx9uZXQ"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "EJKI6MX81wezofszZGcQ8gdRDa-sxZsg",
+          "ct": "EQJPI2npIocMxl_SxcJmyvqYDZmCkhq3ZgMN3GNk37T7gOmjOzWIKKJ4Ha9M691GNPZG2D-9CKyLrRZ0NSsX4TiDHYuDr0-Duy-eaBJDOrsTmqoOdmXpWiJlClJqu4QxoJ42KjxsHH_6wL17-vP6G4rfNBxtD8x-gnxA9qwUiImbkvQ-LQt6OrA8OR8400wFjTWpjk1mvZ056pw4hwVYKA"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "J9arpEOEaIvJ590ipAyHcuKo_kIp3FLk",
+          "ct": "JU8PTdgj1hRDIQcye9MVfH8TbA9RsGcfUG2R_EDwgUnRSBVmcMP9IBSvNtg37iBg61-QNHN5yLjVN0nk9h3NNP5vmr_wgL0tW7hx4wrhaPzeKJNvphRd68-trGLr09zuJ4IicFs5m8WMtt12kjQA2CInqsNITH4DIW_9jbauhveNMyOod7xCdVOfV88"
+        }
+      ],
+      "vault_key_epochs": [
+        2
+      ],
+      "key_epoch": 2,
+      "min_key_epoch": 2,
+      "witnessed": null,
+      "events": [
+        {
+          "seq": 0,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "ts": 1767225600000,
+            "type": "item_put",
+            "v": 1
+          }
+        },
+        {
+          "seq": 1,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "ts": 1767225601000,
+            "type": "item_delete",
+            "v": 1
+          }
+        },
+        {
+          "seq": 2,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "ts": 1767225602000,
+            "type": "conflict_settled",
+            "v": 1
+          }
+        },
+        {
+          "seq": 3,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+            "ts": 1767225603000,
+            "type": "device_add",
+            "v": 1
+          }
+        },
+        {
+          "seq": 4,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+            "ts": 1767225604000,
+            "type": "device_remove",
+            "v": 1
+          }
+        },
+        {
+          "seq": 5,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "ts": 1767225605000,
+            "type": "rekey",
+            "v": 1
+          }
+        },
+        {
+          "seq": 6,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "ts": 1767225606000,
+            "type": "recover",
+            "v": 1
+          }
+        },
+        {
+          "seq": 7,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "ts": 1767225607000,
+            "type": "recovery_rotate",
+            "v": 1
+          }
+        },
+        {
+          "seq": 8,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "account": "acct_carol",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "role": "editor",
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ],
+            "ts": 1767225608000,
+            "type": "member_add",
+            "v": 1
+          }
+        },
+        {
+          "seq": 9,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "account": "acct_carol",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "previous_role": "editor",
+            "role": "reader",
+            "ts": 1767225609000,
+            "type": "role_set",
+            "v": 1
+          }
+        },
+        {
+          "seq": 10,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "account": "acct_carol",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ],
+            "ts": 1767225610000,
+            "type": "member_remove",
+            "v": 1
+          }
+        },
+        {
+          "seq": 11,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "ts": 1767225611000,
+            "type": "profile_invalid",
+            "v": 1
+          }
+        },
+        {
+          "seq": 12,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "field": "rotate_url",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "ts": 1767225612000,
+            "type": "profile_provenance_invalid",
+            "v": 1
+          }
+        },
+        {
+          "seq": 13,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "client_id": "mcp-client/ci runner",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "ts": 1767225613000,
+            "type": "sealed_applied",
+            "v": 1
+          }
+        },
+        {
+          "seq": 14,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "client_id": "mcp-client/ci runner",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "ts": 1767225614000,
+            "type": "sealed_refused",
+            "v": 1
+          }
+        },
+        {
+          "seq": 15,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "client_id": "mcp-client/ci runner",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "outcome": "ok",
+            "tool": "run",
+            "ts": 1767225615000,
+            "type": "mcp_call",
+            "v": 1
+          }
+        },
+        {
+          "seq": 16,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "VwR6msilknfuD7MxslM76w",
+            "ts": 1767225616000,
+            "type": "rotation_started",
+            "v": 1
+          }
+        }
+      ],
+      "head": {
+        "seq": 16,
+        "head": "P3VyyEaKmgj0lRiU1oxqja-OFHR3U22pK7bux-oOHWg"
+      }
     }
   ],
   "invalid": [
@@ -1334,6 +1693,1337 @@
         "event": [
           "item_put"
         ],
+        "expect_error": "bad_request"
+      }
+    ]
+  },
+  "events": {
+    "valid": [
+      {
+        "name": "item_put",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
+        "name": "item_delete",
+        "event": {
+          "v": 1,
+          "type": "item_delete",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "item_delete",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
+        "name": "conflict_settled",
+        "event": {
+          "v": 1,
+          "type": "conflict_settled",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "conflict_settled",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
+        "name": "device_add",
+        "event": {
+          "v": 1,
+          "type": "device_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
+        },
+        "parsed": {
+          "type": "device_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
+          }
+        }
+      },
+      {
+        "name": "device_remove",
+        "event": {
+          "v": 1,
+          "type": "device_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
+        },
+        "parsed": {
+          "type": "device_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
+          }
+        }
+      },
+      {
+        "name": "rekey",
+        "event": {
+          "v": 1,
+          "type": "rekey",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "parsed": {
+          "type": "rekey",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {}
+        }
+      },
+      {
+        "name": "recover",
+        "event": {
+          "v": 1,
+          "type": "recover",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "parsed": {
+          "type": "recover",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {}
+        }
+      },
+      {
+        "name": "recovery_rotate",
+        "event": {
+          "v": 1,
+          "type": "recovery_rotate",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "parsed": {
+          "type": "recovery_rotate",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {}
+        }
+      },
+      {
+        "name": "member_add",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ]
+        },
+        "parsed": {
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "account": "acct_carol",
+            "role": "editor",
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ]
+          }
+        }
+      },
+      {
+        "name": "role_set",
+        "event": {
+          "v": 1,
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "reader",
+          "previous_role": "editor"
+        },
+        "parsed": {
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "account": "acct_carol",
+            "role": "reader",
+            "previous_role": "editor"
+          }
+        }
+      },
+      {
+        "name": "member_remove",
+        "event": {
+          "v": 1,
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ]
+        },
+        "parsed": {
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "account": "acct_carol",
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ]
+          }
+        }
+      },
+      {
+        "name": "profile_invalid",
+        "event": {
+          "v": 1,
+          "type": "profile_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "profile_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
+        "name": "profile_provenance_invalid",
+        "event": {
+          "v": 1,
+          "type": "profile_provenance_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "field": "rotate_url"
+        },
+        "parsed": {
+          "type": "profile_provenance_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
+            "field": "rotate_url"
+          }
+        }
+      },
+      {
+        "name": "sealed_applied",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "parsed": {
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "client_id": "mcp-client/ci runner",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+          }
+        }
+      },
+      {
+        "name": "sealed_refused",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner"
+        },
+        "parsed": {
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "client_id": "mcp-client/ci runner"
+          }
+        }
+      },
+      {
+        "name": "mcp_call",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "run",
+          "outcome": "ok"
+        },
+        "parsed": {
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "client_id": "mcp-client/ci runner",
+            "tool": "run",
+            "outcome": "ok"
+          }
+        }
+      },
+      {
+        "name": "sealed_applied_without_item",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner"
+        },
+        "parsed": {
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "client_id": "mcp-client/ci runner"
+          }
+        }
+      },
+      {
+        "name": "member_remove_without_devices",
+        "event": {
+          "v": 1,
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "subject_device_ids": []
+        },
+        "parsed": {
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "account": "acct_carol",
+            "subject_device_ids": []
+          }
+        }
+      },
+      {
+        "name": "mcp_call_relay_error_outcome",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "request_input",
+          "outcome": "pending_approval"
+        },
+        "parsed": {
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "client_id": "mcp-client/ci runner",
+            "tool": "request_input",
+            "outcome": "pending_approval"
+          }
+        }
+      },
+      {
+        "name": "revision_at_safe_maximum",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 9007199254740991
+        },
+        "parsed": {
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 9007199254740991
+          }
+        }
+      },
+      {
+        "name": "account_at_256_units",
+        "event": {
+          "v": 1,
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "role": "reader",
+          "previous_role": "editor"
+        },
+        "parsed": {
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "role": "reader",
+            "previous_role": "editor"
+          }
+        }
+      },
+      {
+        "name": "client_id_at_256_bytes",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "parsed": {
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "client_id": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+          }
+        }
+      },
+      {
+        "name": "unknown_type_fields_unread",
+        "event": {
+          "v": 1,
+          "type": "rotation_started",
+          "item_id": "VwR6msilknfuD7MxslM76w",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "parsed": {
+          "type": "rotation_started",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": false,
+          "fields": {}
+        }
+      },
+      {
+        "name": "unknown_type_with_malformed_defined_field_names",
+        "event": {
+          "v": 1,
+          "type": "item_put_v2",
+          "item_id": 7,
+          "revision": "x",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "parsed": {
+          "type": "item_put_v2",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": false,
+          "fields": {}
+        }
+      }
+    ],
+    "invalid": [
+      {
+        "name": "envelope_rules_apply",
+        "event": {
+          "v": 2,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "expect_error": "unsupported_version"
+      },
+      {
+        "name": "unknown_type_bad_envelope",
+        "event": {
+          "v": 1,
+          "type": "rotation_started",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "unknown_field_on_defined_type",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "note": "x"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "field_of_another_type",
+        "event": {
+          "v": 1,
+          "type": "rekey",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "revision_on_sealed_applied",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 1
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "item_on_sealed_refused",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "subject_on_item_event",
+        "event": {
+          "v": 1,
+          "type": "item_delete",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "empty_subject_list_on_device_add",
+        "event": {
+          "v": 1,
+          "type": "device_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+          "subject_device_ids": []
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "item_put_missing_revision",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "item_delete_missing_item_id",
+        "event": {
+          "v": 1,
+          "type": "item_delete",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "revision": 3
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "revision_zero",
+        "event": {
+          "v": 1,
+          "type": "conflict_settled",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 0
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "revision_fractional",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 1.5
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "revision_above_safe_maximum",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 9007199254740992
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "revision_is_string",
+        "event": {
+          "v": 1,
+          "type": "item_put",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": "3"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "item_id_malformed",
+        "event": {
+          "v": 1,
+          "type": "profile_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "not-an-id",
+          "revision": 3
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "device_add_missing_subject",
+        "event": {
+          "v": 1,
+          "type": "device_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "device_remove_subject_malformed",
+        "event": {
+          "v": 1,
+          "type": "device_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "subject_device_id": ""
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_missing_role",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_unknown_role",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "admin",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_without_devices",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": []
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_devices_unsorted",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "VnU8BMAC7zPBg_J4WIZmkA",
+            "NSdx-JScYrZ2OxBRwE7Zsw"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_devices_repeated",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "NSdx-JScYrZ2OxBRwE7Zsw"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_device_malformed",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "not-an-id"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_add_devices_over_256",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "-8DFEhbuJupeFRMOKQH6xA",
+            "-8uPbPVWzGWH_DKjPzUjKQ",
+            "-Tk9H2IRhPv4rF5bZcyF5Q",
+            "-ULTbbiO4Z2d7spP3NNGpA",
+            "-k1o5SgLZLTriXSJCP7iCQ",
+            "01EmC0pMBXt32ZTlZCPUWQ",
+            "0J7rq33PRUBRYW8nEv9Jtg",
+            "0ZeaBBVmATKkHiBoBdiMXA",
+            "0g4FxGHpgYT_LDJCOqMtRA",
+            "0ocK1KUZ1PTXXbJbW4Ig4g",
+            "0pEPMIBrXI9XNMarXrtfLg",
+            "1Ff_ZfFj1pIp7yQ6ObEmUw",
+            "1a0nipEsxn9rmXf8R2BiWg",
+            "1uaRR2nwoq6Q8CS3fq35jA",
+            "22xr8es2LQE_Yp7DlW7AXw",
+            "2517JchmqTCW30gDKUNJPw",
+            "2SV1QR8J7s8hSWfzAwPndA",
+            "2SatUBSda6hJrJoeXMPb0g",
+            "2ukOtfYZdKqMwRPlZWeJ4w",
+            "3t-V9NxImCsX-MuM0PKvWQ",
+            "3yv_0Lgm_KSDhvIdS3kMYg",
+            "4u__kR-pBw2pVGFWS04eXg",
+            "59lhsuRCvoa6XXB75yuPCA",
+            "5EoYOryrimrIcYZ4umQ6pw",
+            "5NMqXOv4NOvAlhoAgNAyvg",
+            "5aaSI5aSfEgw_5ZMtxm-mw",
+            "5ggVuMK_-4cHUYRGRlxCvg",
+            "5kdTEMZlUk9q31gwnUE_LA",
+            "64EWmMhnmgDeP4Z1A-XFgw",
+            "6NOzIcmwHLmueY-aMwvPgg",
+            "6ywJFMrv1M7TZMgpVs9Olw",
+            "7aN3Pkv8kVHwOEBLNeaBPg",
+            "7hONivT6QEu1Qv9lY56JcA",
+            "7vaflYvkXW0Ah6MLfXw3xw",
+            "8BSHPQ71pAo9hDfgsaKrTg",
+            "8FENVwXfNHJdqocihOCzWg",
+            "8Qm-ChRqOGrgdbLkNnKZKA",
+            "8SrK0tCCmlhSAmzA8NEdcA",
+            "8wHoEpQBN_5oqBfcoldk-Q",
+            "98HyAVmTYuamLxvDgKCTpQ",
+            "9A6OrskOBiftLRCj2PmtFg",
+            "9R7nyUwSeqU1hY2_4QqQ0Q",
+            "A2Kh9xPAF6zuKCxEirvVrQ",
+            "A7Q1VL0_2svbQqlHx7qGAw",
+            "A9JA28LjqNNbTr5RUERrAA",
+            "AHbBS-0zLhIZQKmMyJLwdw",
+            "AJp8K3VCnGteMSsVM_Yxqg",
+            "AUV4QOmRQTmxtswaCyTPOA",
+            "AWCfeW5xQEiCN2FdCecWZg",
+            "AZl6QFo0rmPAn3nOoetCqw",
+            "Ao7Dcz1WQn5EAq7eZfL2pw",
+            "B-Hi7oRq_ohmFiLL9WeRXw",
+            "B-yRXEEm8d-hw_INLy4j8Q",
+            "BPLCDt4D8yfvZT-7w8AOlg",
+            "BRRuhwF6qPsEotSylM-y3Q",
+            "BbqEKimbYj9_0l5cdw2Mow",
+            "C-ksM5sNV7Hp1cQ7f4eKxQ",
+            "CCsVSZ-Oj3u_jeFV3Cih0Q",
+            "CGs2RrB2z2YnnuE9KKYdSw",
+            "CeBLyGWyyw9F3i0D15ESjA",
+            "CgyE2WwHdiIw80_rcfnR_A",
+            "ChFYNwVFynOVOnoclcLaww",
+            "DFsP0CVHUIFT-UdWIu0MCw",
+            "DuaSpUERsZkz1Pb3LiQqVw",
+            "EAHE3GNAGNnePTIgOFohoA",
+            "EHsZqQwp2NiQN8ThNeSyKQ",
+            "ELK_Ot1YFtiX2qx9d1jDtA",
+            "Eze5pzmgZcLt71snW9L9eA",
+            "F4QchZRB93sL40Ejfbn67w",
+            "F6-RWo2sZV5yqLAftcARsw",
+            "F7JO9wLDFiGs3ODKsrzD5g",
+            "F8-XHVgSivPM0rg7tBst6A",
+            "FR_etgy9QrRRyfGSVx_Bmw",
+            "Ffdban5Sl3Tr994o1yOCDw",
+            "FjP_NaEb4gYiMRbVAO8amA",
+            "GfGxjaIZNKgfWkF3BC2BSA",
+            "GjpI04AReX9nSwV1ZS-yhw",
+            "GyVk6BfH8EE_3HWL8shKZw",
+            "HQTuAQLeRMfVUXI8rtX7ZQ",
+            "HSHYdMVFs4PxOsvvpbR3mw",
+            "HgBkW7vAbXEQi8IV1-nbsQ",
+            "I2luLF9EQJiCUhPMoZTlJw",
+            "JCGMHRhgQPISekXx0_AVDg",
+            "JCZ8-8frd1wU24drbHZ08w",
+            "JNRimyBe5m7oXToOVmn4_A",
+            "JhjKBPjb5rl77E6FKaSNJA",
+            "Jv_LT_qBM-KiH8nGTyLQGw",
+            "K_YGKY1m-fEnB1xjJnEcEw",
+            "Kain_AWo4TTU0J8rYYwW0A",
+            "LHm-AQB7SqjWLTnBBKKSfA",
+            "LarnHpB_ticjOU1HnA4ESw",
+            "Lbmht4PyEEukSxTs8pbomA",
+            "Lj1bul2Tm0XFs9yiAPOYGQ",
+            "LrMHnhB42YaF-fdVowFcrA",
+            "MF4ccBC_9N5SbtH5a57VIQ",
+            "MKm-0t1EUMBAJN9A3R2npA",
+            "N2BZwmrVILlkKD64e9uXew",
+            "NTHIpte54Mawjgfv2noJnA",
+            "NpAeYwcqsIA7H-z7q9eINQ",
+            "NsFQ4O3LAuaNrTxCpHl0Ig",
+            "NsvN7dOKxQIAHp8nNByheg",
+            "O0m42s2dJzeM4r0MPObPnQ",
+            "OHJkm_DcTwwC8FUPZpB8Bg",
+            "OWubMtReIyG2hryUeNZPJA",
+            "OXym65LUe7QPADBJGD9wXA",
+            "OiAJSrHURyjKn586kw7cMw",
+            "OtdyCZ6D6-IMq7Css2Nnqg",
+            "OyKFtsn_-kok2xqVx6J6JA",
+            "P6-SvxmdgSsUr4AEtxiGpQ",
+            "PSepHwT-lh3w4GpRKjtWiw",
+            "PrNDoD1kaeywFPOzbuRfgA",
+            "Q2V1Xv18lwtFFE893ZeNpQ",
+            "QGYQ1f2GXfG4TJ0zqLN-KA",
+            "QMGF_nGyyfIbfgFQ9OIXnA",
+            "QNKA2F9gX7PnDej2Sn1lVA",
+            "QhWnDPV8JXdiUyuVERlyPg",
+            "Qq_RG065ZnbCt7eSBAepcA",
+            "RKR0oYhIT5PkySknAhGcGg",
+            "RsVUpknVYhidrGvZFHKD_g",
+            "RtgoOcmY9ptehIB2DA7Xnw",
+            "S7vEGiGPeBpIM0q5HE3Ctw",
+            "SGt4VHThUBiAhsQOZTDe9g",
+            "SKmcu_o2STatvmdLCZQJxQ",
+            "SYVN2VA6DsEYS-xa9yOcNQ",
+            "SeIzI5XAZigKvpX4AHYmNA",
+            "SsfnGHk7iU8ii6n69GMq9A",
+            "Sx4gxL0INV1ag0dUhgTjQA",
+            "SxT9SzfS79sfTHTSLCn6hQ",
+            "T1hepksN0Tuew_Oh-NVhmg",
+            "T20psEKZagcroJgPwSh9uQ",
+            "T5oWCRSxWhqZuPRbUPpolA",
+            "T9BT1yqKMV_xiK0VUnJmRQ",
+            "TFwAtHOPR_tWyATHs98Tlw",
+            "ThO8Gz3vV37P-ovHf6eU0A",
+            "TpgclC3AyuBxksxEyenDQA",
+            "TrKBfKt_arWcNMobuY0hQg",
+            "TtJ_j49Idd2xKsw3ZOc33Q",
+            "U-N2b3lBG8d7itNA5DkrTQ",
+            "UB_P-kRMKSCLkv1tY2bJBQ",
+            "UHQm88oMIhYGD5Co2HteeQ",
+            "UV20UHrS-Z2voi_UnwBjDw",
+            "UlQOKKAtARMQbBvJHEc4gA",
+            "UlxjI8RUnHzFGq8fbqln9Q",
+            "UrNLvnynGGqSIox69LW-Kw",
+            "VQtvyoPm0Ct3aNhLPnmIZg",
+            "VSCy9B8SXc9eDMGa_e2Qmw",
+            "VYc_6g3kjAJ5BtmX6KIUKQ",
+            "WGNlYcSeLgH2ea0CGQz7ow",
+            "Wl4XErh4VeOrgXgLkq11MQ",
+            "X4YKq5Vr9kK4MTE6ApB9Lw",
+            "XDLzyAaToWg7BOCHOjBv0w",
+            "XbKnn3g3LK0kiLmqQOee_Q",
+            "Y8L2gPGyZdRY5_3NLiECRw",
+            "Y8e29rgKWU5ylEeXbsjhjA",
+            "YE59U9O4kPQ56UmyWlxMpQ",
+            "YS5RdZenjg6n0eO0qdo2cA",
+            "Z0Q0TF3f3yd28n8pg4vSzw",
+            "ZEDo53IFpFBcdMCGWDGTcA",
+            "Zh3xAewp7Hs38HNZPJTkSQ",
+            "Zhpols_ZYR7i5T1uUQZzcg",
+            "_9IXrjP8wWMxHxLlYxuO-Q",
+            "_g9KLt0Y_TncBkgvwmJzbg",
+            "_hR4nV_D_4LoidJsOspGSQ",
+            "_tAWZK_ivwNrQWjdgS9uZA",
+            "_zfs5uF-YeODgIa6SD_5ow",
+            "a6fIevVbJVhGzflm94biiQ",
+            "ao2xQaOTsgYPVBCB6UKGxQ",
+            "b8uChqoUz1f2DySLqQ2w2w",
+            "bJPjWwqVUe7S0-B-4F5ROQ",
+            "bmhzcP_qPuOdDidKW4yg8A",
+            "bvjHY2bFEscQOuNcuNsuqg",
+            "c58LLnz2i1MQJnfO9sV5wA",
+            "c8GWK_-i09dtaqpjC_BooA",
+            "cQUObscNzoPIKRFDZLgq9w",
+            "cQvWyZyIC2S-l2duavT1EA",
+            "d8Nsvciifnd4eLUVgqR08w",
+            "dblZG_JlVwz99fCnXwWOAw",
+            "e4aIJOnFwwWhBk4PboUgjg",
+            "eYaIXilDlF7SHWpcwO8oHw",
+            "fQr_1Mp_pSdg6WwnXPYrGg",
+            "fSlKJ8XZSuukxROjLRRF1A",
+            "fTnDFv38AdsXX4js7T7hYQ",
+            "fcWfg-z6E8By61UTfilUNg",
+            "gDEnzmrMHcDojFRqcP36VQ",
+            "gfgefrB3X1DeRPtBJT5h9g",
+            "gpt_La79eW8IW0O2kUyYDg",
+            "h7uu1wDOyXm545JhBQarUg",
+            "hInBYg7sRRLReN5j6gNPQg",
+            "hPd9Obw_D_N4aZA4lkuCMQ",
+            "hwqcSdmaurH-LdAuSKeVlA",
+            "i_SQY4GUhVqQFExtDLdzhQ",
+            "ifNa-d33go3QPs_vyrfgAQ",
+            "isK5FIReeTcZK3MSo9wgBA",
+            "j0W4FZUrJseg09agig6QAw",
+            "jMK06O4ReNnsm4ztukeSXA",
+            "k-Tpx8pxsv6RQnMrF0fV0Q",
+            "k2DxJ2pcTn0mw0qd113TAQ",
+            "kH20TglemVswaFHXXk5fjg",
+            "kIhmr_HpybbqKyHMjAczYg",
+            "kKfx09ZrVe00_mM2kQqn2A",
+            "ktxV-mPyGyIHQJYoCP-jsg",
+            "kvsrnUqPTt57OOqU0aU4eA",
+            "lQeg4lAkpo8uetCPvY7ETg",
+            "m1XzEVvWOAMfNsWNw4E1ew",
+            "m6ZiZmUIL26wFnKIWoyzqw",
+            "m9ZQ-p-Lgz-8uGA1XhJybQ",
+            "mHCQ_OUn-4PYuFjBtHlZIA",
+            "mlSGN7JHff2ug3tcGt6SwA",
+            "mpTrNO2KTi2OYzf4tHNrYw",
+            "myH_TtonCWpCrYywwtV1rw",
+            "ny2EGxgfZ3fETecSI5Oy4w",
+            "o5BY5gzR2GJdVDKW7OkWIg",
+            "oib-84jx840OqxZ2BiGrxA",
+            "oxKlAn3yGKQKY4im__476w",
+            "oxQfwZkV-jT9s45L686dxQ",
+            "p-ycNyyNeFkp0dDBxwJEQg",
+            "p5kWSshjNlAO5hrsEW-71Q",
+            "pWEbgJGIho55pu9wWAkzKA",
+            "pk3Huc47YRmsJiTSuiSFtA",
+            "poo4TWC_FplpPZIedPaqjw",
+            "q6135Omh4FKgdcfCCDzJ2A",
+            "q8Ir8BxmWdTpNvvKDGawEg",
+            "qDl3ln2A3ixNM1FGo9TngQ",
+            "qTDE-UauwOixRPOgoMP6YA",
+            "qmZsySXgpGM7KlhExt6Omg",
+            "qz8Tj242nLWaATMCbLX1uw",
+            "r4nFVCUuQm8XcImyh_s8OQ",
+            "r7WvFSOeD3_mm_s4BXyRgA",
+            "rBGvXM8zggQhFUduKH15gA",
+            "rW-i-Wn2NvrqCFusamg6Dw",
+            "rXKOqcPGLBEepIEdYQhddw",
+            "raRVT-qyfBKyoAx8JBY4ew",
+            "rkaFgVLPoE7nMJ4Dau3_pw",
+            "rseOpoTG8T6HZiicFwhKYw",
+            "rt9D8lMqzJLajIg-dCMZ7Q",
+            "s_raBYXx2iS_cM8yyEVF7A",
+            "t3VV7sBarsqJEIyb3Ejgtg",
+            "tivLiGTfqJTEAHFrtt-NDA",
+            "ty021Q7qJcLxWU_sBcl5PQ",
+            "u7EVWVTtbt62HszFr3w2dQ",
+            "uPW4Cb_5wP1Zau86AvHZNg",
+            "ujlUR-Lp9nLzNHoq3lD88w",
+            "vJDwZYWc4VGrUwU7yxPSSg",
+            "vttDBS-Y-c1DtvBuz7hx3A",
+            "w2Bmtd5AlG8yPd_iVdKtUQ",
+            "w3-IzL20WzO0tMMoR5lt0g",
+            "wL5KyaoynC9XpPN12aUT4Q",
+            "wRNquob-Zjzj2CDWvQ8Y_Q",
+            "wije2kWxmzE8g5_KMllgKw",
+            "wn_tCJD9cMbj2KU774InZg",
+            "xTd8w6QPzPq-lshcjcyYGA",
+            "y7G8e_5R0ZGOTw3pYJ6ZHQ",
+            "yR2GJ578XX41eOoSrFs6aQ",
+            "yTUk1sXJ_jHJZ1m7Sj9yRg",
+            "yXA9hQy6D2X3xf--ckWAhw",
+            "z6pYDCc5hLst43eMwigQqg",
+            "zjn4YJVUjDq3sB4_NXUKag"
+          ]
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_remove_missing_devices",
+        "event": {
+          "v": 1,
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "member_remove_with_role",
+        "event": {
+          "v": 1,
+          "type": "member_remove",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ],
+          "role": "editor"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "role_set_missing_previous_role",
+        "event": {
+          "v": 1,
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "reader"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "previous_role_on_member_add",
+        "event": {
+          "v": 1,
+          "type": "member_add",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "acct_carol",
+          "role": "editor",
+          "subject_device_ids": [
+            "NSdx-JScYrZ2OxBRwE7Zsw",
+            "VnU8BMAC7zPBg_J4WIZmkA"
+          ],
+          "previous_role": "reader"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "account_empty",
+        "event": {
+          "v": 1,
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "",
+          "role": "reader",
+          "previous_role": "editor"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "account_over_256_units",
+        "event": {
+          "v": 1,
+          "type": "role_set",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "account": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+          "role": "reader",
+          "previous_role": "editor"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "provenance_missing_field",
+        "event": {
+          "v": 1,
+          "type": "profile_provenance_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "provenance_field_not_a_profile_key",
+        "event": {
+          "v": 1,
+          "type": "profile_provenance_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "field": "value"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "field_on_profile_invalid",
+        "event": {
+          "v": 1,
+          "type": "profile_invalid",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "field": "rotate_url"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "sealed_applied_missing_sealed_id",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "sealed_refused_missing_client_id",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "client_id_empty",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": ""
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "client_id_over_256_bytes",
+        "event": {
+          "v": 1,
+          "type": "sealed_refused",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "ccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "client_id_control_character",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "ci\nrunner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "client_id_non_ascii",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "ci-runner-é",
+          "tool": "run",
+          "outcome": "ok"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "mcp_call_unknown_tool",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "export",
+          "outcome": "ok"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "mcp_call_unknown_outcome",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "run",
+          "outcome": "expired"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "mcp_call_missing_outcome",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "run"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "sealed_id_on_mcp_call",
+        "event": {
+          "v": 1,
+          "type": "mcp_call",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "client_id": "mcp-client/ci runner",
+          "tool": "run",
+          "outcome": "ok",
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "tool_on_sealed_applied",
+        "event": {
+          "v": 1,
+          "type": "sealed_applied",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+          "client_id": "mcp-client/ci runner",
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "tool": "run"
+        },
         "expect_error": "bad_request"
       }
     ]
