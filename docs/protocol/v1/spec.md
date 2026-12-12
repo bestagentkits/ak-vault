@@ -2295,10 +2295,13 @@ returns `quota_exceeded`. A request for a vault that has no genesis returns
 `not_found` and writes nothing; a rejected genesis also writes nothing, because the
 server checks the event, author, scope and proof signature before creating storage.
 
-A membership quota never blocks the rekey a removal requires, nor recovery. Owner
+A membership quota never blocks the rekey a removal requires. Owner
 `device_add`/`member_add` may not grow the vault past `devices_per_vault`, and a
 recovery `device_add` may add one more, so a rekey of every device fits
-`wraps_per_request`. Owner-authored wrap uploads and voluntary rekeys are refused past
+`wraps_per_request`. That one slot is the only room recovery has: while the vault
+holds `devices_per_vault` + 1 devices (a recovery enrollment into a full vault), a
+second recovery `device_add` is refused with `403 quota_exceeded`, so the lost
+device must be removed (and the vault rekeyed) before recovering again. Owner-authored wrap uploads and voluntary rekeys are refused past
 `wraps_per_vault`; a `rekey` that clears `rekey_required` and a recovery `device_add`
 are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`).
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
@@ -2307,6 +2310,18 @@ The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 Audit appends are bounded by `audit_entries_per_vault` per vault and, for a `machine`
 device, by `machine_audit_entries_per_device` attested entries over the vault's life
 (§7); exceeding either is `403 quota_exceeded`.
+
+An account may create at most `vaults_per_account` vaults: a genesis (`PUT
+/v1/vaults/{vid}`) whose `owner_account` already owns that many is refused with
+`403 quota_exceeded` and stores nothing. The cap is checked only on the genesis of a
+new vault, never on a rekey, a recovery enrollment or any other request, and it
+counts the vaults whose genesis the Worker accepted after the cap was introduced;
+an account that already owned more keeps every one of them. There is no vault
+deletion, so a created vault holds its place for its life. If the Worker cannot
+consult the account's count, the genesis is refused (`503`), never admitted. The
+cap is set per deployment (default 3); `/v1/meta` publishes the value in force as
+`limits.vaults_per_account`, and a client reads it there rather than assuming the
+default.
 
 The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
 carries `error.required_scope`, the public scope name the tool needs (one of the PRM
@@ -2631,3 +2646,9 @@ under an earlier revision does not verify and is reset rather than migrated.
   ([#267](https://github.com/bestagentkits/ak-vault/issues/267)), because released
   clients accept only that value. Proof and HMAC inputs do not
   include header names, so no body, signature or vector changes.
+- **2026-12 (issue #25):** per-account vault cap, additive: a genesis past
+  `vaults_per_account` (§10) is refused with `403 quota_exceeded`; no other request
+  changes. The cap is set per deployment (default 3) and `/v1/meta` publishes the
+  value in force. §10 now states that a second recovery `device_add` into a vault holding
+  `devices_per_vault` + 1 devices is refused until the lost device is removed. No wire
+  body or vector changes.
