@@ -52,7 +52,8 @@
  * and the head kept at the witnessed position to refuse a restored-then-regrown log).
  *
  * Audit (§7) — `deriveAuditKey`, `appendAuditEntry`, `verifyAuditChain(entries, {vaultKeys, vaultId, keyEpoch, witnessed?})`,
- * `auditEntryHash`, `parseAuditEventEnvelope`, `signAuditCheckpoint`, `verifyAuditCheckpoint`.
+ * `auditEntryHash`, `parseAuditEventEnvelope`, `parseAuditEvent` (strict per-type fields; unknown types on
+ * their envelope alone), `signAuditCheckpoint`, `verifyAuditCheckpoint`.
  *
  * Policy (§8) — `parsePolicy`, `effectiveGrant(localGrant, policy, sensitivity): LocalGrant`;
  * `resolveItemPolicy(targetItemId, items): {policy, sensitivity}` combines the policy items that
@@ -127,6 +128,7 @@ export {
   type TombstonePayload,
 } from './item.js';
 export { openWrapWithShared, parseX25519Wrap, unwrapFromDevice, wrapToDevice, x25519Shared, type WrapRecipient, type WrapToDeviceArgs, type UnwrapFromDeviceArgs, type X25519Wrap } from './wrap-x25519.js';
+export { checkPortablePassword, isAssignedUnicode15, PASSWORD_UNICODE_VERSION, runtimeNormalizesUnicode15, UNICODE15_ASSIGNED_COUNT } from './password-unicode.js';
 export {
   ARGON2_BOUNDS,
   ARGON2_DEFAULTS,
@@ -224,6 +226,7 @@ export {
   type VerifyAuditOptions,
   type AuditChainEntry,
 } from './audit.js';
+export { AUDIT_EVENT_TYPES, AUDIT_MCP_OUTCOMES, MAX_AUDIT_CLIENT_ID, MAX_AUDIT_SUBJECT_DEVICES, parseAuditEvent, type AuditEvent } from './audit-events.js';
 export { effectiveGrant, parsePolicy, type LocalGrant, type PortablePolicy } from './policy.js';
 export {
   MAX_POLICY_ITEM_IDS,
