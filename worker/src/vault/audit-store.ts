@@ -4,7 +4,12 @@
  * enforces the structure it can see: envelope shape, kid = the current key epoch, append-only continuity (`start_seq` and
  * `prev` must equal the stored head, else 409 so the client re-seals), unique
  * nonces, and audit checkpoints that are signed by the posting device, match the
- * stored chain hash, and never move backwards (`rollback`).
+ * stored chain hash, and never move backwards (`rollback`). Each entry also records
+ * the authenticated device that appended it (server-attested, returned by GET as
+ * `device_id`), so a reader can flag an entry that names another device or a machine
+ * device's entry that is not a read event (spec §7, §7.1). A `machine` device may
+ * append entries only, never a checkpoint, up to `machine_audit_entries_per_device`
+ * over the vault's life (spec §9.4).
  *
  * POST body: {"start_seq":n, "prev":"<hash of entry n-1 or ''>", "entries":[envelope], "checkpoint"?: audit checkpoint}
  */
@@ -50,12 +55,19 @@ export function appendAudit(sql: SqlStorage, state: MembershipState, did: string
   for (const entry of entries) if (entry.kid !== kid) throw new ApiError('bad_request', { message: 'audit entry is not sealed for the current key epoch' });
   for (const entry of entries) if (cjson(entry as unknown as JsonObject).length > LIMITS.envelope_max_bytes) throw new ApiError('quota_exceeded');
 
+  const machine = state.devices.find((d) => d.device_id === did)?.kind !== 'human';
+  if (machine && body['checkpoint'] !== undefined) throw new ApiError('forbidden', { message: 'a machine device may not sign audit checkpoints' });
+
   const head = auditHead(sql);
   if (startSeq !== (head ? head.seq + 1 : 0) || prev !== (head ? head.head : '')) throw new ApiError('conflict', { message: 'audit chain head moved' });
   if (startSeq + entries.length > LIMITS.audit_entries_per_vault) throw new ApiError('quota_exceeded', { status: 403 });
+  if (machine) {
+    const own = sql.exec<{ n: number }>('SELECT COUNT(*) AS n FROM audit_entries WHERE device_id = ?', did).toArray()[0]?.n ?? 0;
+    if (own + entries.length > LIMITS.machine_audit_entries_per_device) throw new ApiError('quota_exceeded', { status: 403 });
+  }
   entries.forEach((entry, i) => {
     if (sql.exec('SELECT 1 FROM audit_entries WHERE nonce = ?', entry.n).toArray().length > 0) throw new ApiError('bad_request', { message: 'reused audit nonce' });
-    sql.exec('INSERT INTO audit_entries (seq, hash, nonce, entry_json) VALUES (?, ?, ?, ?)', startSeq + i, auditEntryHash(entry), entry.n, cjson(entry as unknown as JsonObject));
+    sql.exec('INSERT INTO audit_entries (seq, hash, nonce, entry_json, device_id) VALUES (?, ?, ?, ?, ?)', startSeq + i, auditEntryHash(entry), entry.n, cjson(entry as unknown as JsonObject), did);
   });
   if (body['checkpoint'] !== undefined) storeAuditCheckpoint(sql, state, did, body['checkpoint']);
   return okResult({ head: auditHead(sql) }, 201);
@@ -64,7 +76,9 @@ export function appendAudit(sql: SqlStorage, state: MembershipState, did: string
 export function readAudit(sql: SqlStorage, state: MembershipState, req: VaultRequest): ApiResult {
   const cursor = queryInt(req.query, 'cursor', 0);
   const limit = Math.max(1, queryInt(req.query, 'limit', LIMITS.audit_page_max, LIMITS.audit_page_max));
-  const rows = sql.exec<{ seq: number; entry_json: string }>('SELECT seq, entry_json FROM audit_entries WHERE seq >= ? ORDER BY seq LIMIT ?', cursor, limit + 1).toArray();
+  const rows = sql
+    .exec<{ seq: number; entry_json: string; device_id: string | null }>('SELECT seq, entry_json, device_id FROM audit_entries WHERE seq >= ? ORDER BY seq LIMIT ?', cursor, limit + 1)
+    .toArray();
   const page = rows.slice(0, limit);
   const current = new Set(state.devices.map((d) => d.device_id));
   const checkpoints = sql
@@ -73,7 +87,8 @@ export function readAudit(sql: SqlStorage, state: MembershipState, req: VaultReq
     .filter((r) => current.has(r.author))
     .map((r) => JSON.parse(r.checkpoint_json) as unknown);
   return okResult({
-    entries: page.map((r) => ({ seq: r.seq, entry: JSON.parse(r.entry_json) as unknown })),
+    // device_id: the device that appended the entry (server-attested); null before attestation existed.
+    entries: page.map((r) => ({ seq: r.seq, entry: JSON.parse(r.entry_json) as unknown, device_id: r.device_id })),
     next_cursor: page.length > 0 ? page[page.length - 1]!.seq + 1 : cursor,
     has_more: rows.length > limit,
     head: auditHead(sql),

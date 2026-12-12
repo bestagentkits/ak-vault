@@ -1,7 +1,9 @@
 /** Signed checkpoints (anti-rollback witness) and the encrypted audit stream (spec §6, §7). */
 import {
   appendAuditEntry,
+  auditAttestationFlags,
   auditEntryHash,
+  parseAuditEvent,
   randomId,
   sha256b64,
   signAuditCheckpoint,
@@ -11,7 +13,11 @@ import {
   type Envelope,
   type JsonObject,
 } from '@ak-vault/protocol';
+import { env } from 'cloudflare:workers';
+import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
+import { LIMITS } from '../src/limits.js';
+import { applyVaultSchema } from '../src/vault/vault-schema.js';
 import type { TestDevice } from './helpers/api-client.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 
@@ -137,19 +143,127 @@ describe('audit stream', () => {
     expect(() => verifyAuditChain(all, { vaultKeys: (e) => (e === 1 ? fx.vk.get(1) : undefined), vaultId: fx.vaultId, keyEpoch: 2 })).toThrow(/required audit epoch/);
   });
 
-  it('read-only devices (reader, machine) and read-scoped tokens cannot append, but can read the stream', async () => {
+  it('a human reader and read-scoped tokens cannot append, but can read the stream', async () => {
     const fx = await VaultFixture.create('shared');
     const machine = await fx.addDevice({ kind: 'machine' });
     const reader = await fx.addDevice({ account: `acct-${randomId()}`, role: 'reader' });
     const a = seal(fx, null, 1);
-    for (const device of [machine, reader]) {
-      const res = await fx.post(device, '/audit', batch(null, a.entries));
-      expect(res.status).toBe(403);
-      expect(res.json.error.code).toBe('forbidden');
-    }
-    expect((await fx.post(fx.owner, '/audit', batch(null, a.entries), { scope: 'vault:read' })).status).toBe(403);
+    const res = await fx.post(reader, '/audit', batch(null, a.entries));
+    expect([res.status, res.json.error.code]).toEqual([403, 'forbidden']);
+    for (const device of [fx.owner, machine]) expect((await fx.post(device, '/audit', batch(null, a.entries), { scope: 'vault:read' })).status).toBe(403);
     expect((await fx.post(fx.owner, '/audit', batch(null, a.entries))).status).toBe(201);
     expect((await fx.get(reader, '/audit')).json.entries).toHaveLength(1);
     expect((await fx.get(machine, '/audit')).status).toBe(200);
+  });
+});
+
+describe('audit stream: machine appends and attestation', () => {
+  function sealEvents(fx: VaultFixture, head: AuditHead | null, events: JsonObject[], keyEpoch = fx.keyEpoch): { entries: Envelope[]; head: AuditHead | null } {
+    const entries: Envelope[] = [];
+    for (const event of events) {
+      const out = appendAuditEntry({ vk: fx.vk.get(keyEpoch)!, vaultId: fx.vaultId, keyEpoch, head, event });
+      entries.push(out.entry);
+      head = out.head;
+    }
+    return { entries, head };
+  }
+  const batch = (prevHead: AuditHead | null, entries: Envelope[]) => ({ start_seq: prevHead ? prevHead.seq + 1 : 0, prev: prevHead ? prevHead.head : '', entries: entries as unknown as JsonObject[] });
+  const read = (d: TestDevice, itemId: string): JsonObject => ({ v: 1, type: 'secret_read', device_id: d.keys.record.device_id, ts: Date.now(), item_id: itemId, revision: 1 });
+
+  it('a machine device appends its reads, and GET /audit attests the appending device of every entry', async () => {
+    const fx = await VaultFixture.create('shared');
+    const machine = await fx.addDevice({ kind: 'machine' });
+    const itemId = randomId();
+    const a = sealEvents(fx, null, [read(machine, itemId)]);
+    expect((await fx.post(machine, '/audit', batch(null, a.entries))).status).toBe(201);
+    // A machine entry that names the owner device is stored, attested to the machine; the reader flags it.
+    const b = sealEvents(fx, a.head, [{ v: 1, type: 'item_put', device_id: fx.owner.keys.record.device_id, ts: Date.now(), item_id: itemId, revision: 2 }]);
+    expect((await fx.post(machine, '/audit', batch(a.head, b.entries))).status).toBe(201);
+    const c = sealEvents(fx, b.head, [read(fx.owner, itemId)]);
+    expect((await fx.post(fx.owner, '/audit', batch(b.head, c.entries))).status).toBe(201);
+
+    const page = (await fx.get(fx.owner, '/audit')).json;
+    const machineId = machine.keys.record.device_id;
+    expect(page.entries.map((e: { seq: number; device_id: string }) => [e.seq, e.device_id])).toEqual([
+      [0, machineId],
+      [1, machineId],
+      [2, fx.owner.keys.record.device_id],
+    ]);
+    const verified = verifyAuditChain(page.entries.map((e: { entry: unknown }) => e.entry), { vaultKeys: (e) => fx.vk.get(e), vaultId: fx.vaultId, keyEpoch: fx.keyEpoch });
+    const kinds = new Map(fx.state.devices.map((d) => [d.device_id, d.kind]));
+    const flags = verified.events.map((e, i) => {
+      if (e.opaque) throw new Error('entry not decrypted');
+      const attested = page.entries[i].device_id as string;
+      return auditAttestationFlags(parseAuditEvent(e.event), attested, kinds.get(attested) ?? null);
+    });
+    expect(flags).toEqual([[], ['device_id_mismatch', 'machine_non_read_event'], []]);
+  });
+
+  it('a machine device may not sign an audit checkpoint, alone or with entries', async () => {
+    const fx = await VaultFixture.create('shared');
+    const machine = await fx.addDevice({ kind: 'machine' });
+    const a = sealEvents(fx, null, [read(machine, randomId())]);
+    const sign = (seq: number, head: string) => signAuditCheckpoint({ vault_id: fx.vaultId, seq, head, author: machine.keys.record.device_id, ts: Date.now() }, machine.keys.signSecret);
+    const withEntries = await fx.post(machine, '/audit', { ...batch(null, a.entries), checkpoint: sign(0, a.head!.head) });
+    expect([withEntries.status, withEntries.json.error.code]).toEqual([403, 'forbidden']);
+    expect((await fx.get(fx.owner, '/audit')).json.entries).toHaveLength(0);
+    expect((await fx.post(machine, '/audit', batch(null, a.entries))).status).toBe(201);
+    const alone = await fx.post(machine, '/audit', { ...batch(a.head, []), checkpoint: sign(0, a.head!.head) });
+    expect([alone.status, alone.json.error.code]).toEqual([403, 'forbidden']);
+    expect((await fx.get(fx.owner, '/audit')).json.checkpoints).toHaveLength(0);
+  });
+
+  it('a machine device appends only at the current key epoch', async () => {
+    const fx = await VaultFixture.create('shared');
+    const machine = await fx.addDevice({ kind: 'machine' });
+    const laptop = await fx.addDevice();
+    expect((await fx.removeDevice(laptop)).status).toBe(201);
+    expect((await fx.rekey()).status).toBe(201);
+    const stale = await fx.post(machine, '/audit', batch(null, sealEvents(fx, null, [read(machine, randomId())], fx.keyEpoch - 1).entries));
+    expect([stale.status, stale.json.error.code]).toEqual([400, 'bad_request']);
+    expect((await fx.post(machine, '/audit', batch(null, sealEvents(fx, null, [read(machine, randomId())]).entries))).status).toBe(201);
+  });
+
+  it('caps each machine device at machine_audit_entries_per_device; other devices keep appending', async () => {
+    const fx = await VaultFixture.create('shared');
+    const machine = await fx.addDevice({ kind: 'machine' });
+    const other = await fx.addDevice({ kind: 'machine' });
+    const quota = LIMITS.machine_audit_entries_per_device;
+    expect(quota).toBe(LIMITS.audit_entries_per_vault / 100);
+    let head: AuditHead | null = null;
+    for (let done = 0; done < quota; done += LIMITS.audit_batch_max) {
+      const n = Math.min(LIMITS.audit_batch_max, quota - done);
+      const next = sealEvents(fx, head, Array.from({ length: n }, () => read(machine, randomId())));
+      expect((await fx.post(machine, '/audit', batch(head, next.entries))).status).toBe(201);
+      head = next.head;
+    }
+    const over = sealEvents(fx, head, [read(machine, randomId())]);
+    const refused = await fx.post(machine, '/audit', batch(head, over.entries));
+    expect([refused.status, refused.json.error.code]).toEqual([403, 'quota_exceeded']);
+    expect((await fx.get(fx.owner, `/audit?cursor=${quota}`)).json.entries).toHaveLength(0);
+    // Another machine device has its own quota, and a human writer is bounded by the vault total only.
+    const next = sealEvents(fx, head, [read(other, randomId())]);
+    expect((await fx.post(other, '/audit', batch(head, next.entries))).status).toBe(201);
+    const human = sealEvents(fx, next.head, [read(fx.owner, randomId())]);
+    expect((await fx.post(fx.owner, '/audit', batch(next.head, human.entries))).status).toBe(201);
+  });
+
+  it('adds the attested device column to an audit table created without it; older entries stay unattested', async () => {
+    const fx = await VaultFixture.create();
+    const a = sealEvents(fx, null, [read(fx.owner, randomId())]);
+    expect((await fx.post(fx.owner, '/audit', batch(null, a.entries))).status).toBe(201);
+    const names = await runInDurableObject(env.VAULT.get(env.VAULT.idFromName(fx.vaultId)), (_i: unknown, state: DurableObjectState) => {
+      const sql = state.storage.sql;
+      sql.exec('DROP INDEX audit_entries_device');
+      sql.exec('ALTER TABLE audit_entries DROP COLUMN device_id');
+      applyVaultSchema(sql);
+      applyVaultSchema(sql);
+      return sql.exec<{ name: string }>("SELECT name FROM pragma_table_info('audit_entries')").toArray().map((c) => c.name);
+    });
+    expect(names).toContain('device_id');
+    const b = sealEvents(fx, a.head, [read(fx.owner, randomId())]);
+    expect((await fx.post(fx.owner, '/audit', batch(a.head, b.entries))).status).toBe(201);
+    const entries = (await fx.get(fx.owner, '/audit')).json.entries as { device_id: string | null }[];
+    expect(entries.map((e) => e.device_id)).toEqual([null, fx.owner.keys.record.device_id]);
   });
 });

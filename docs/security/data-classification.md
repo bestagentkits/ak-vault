@@ -26,6 +26,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Lease request subject (env var names, secret references, purpose) | Sealed by the sandbox to the epoch's `seal_pub` under its own context ([spec §3.14](../protocol/v1/spec.md#314-sandbox-secret-leases)); the Worker never sees it in plaintext |
 | Lease grant values | Sealed by the approving device to the sandbox's one-time lease key; deleted from the server when fetched, revoked or expired |
 | Audit of drained sealed operations and dropped profile fields (`sealed_applied`, `sealed_refused`, `profile_invalid`, `profile_provenance_invalid`) and of dashboard rotation state changes (`rotation_*`: type, item ID, author device, time) | Encrypted audit stream |
+| Audit of secret reads (`secret_read`: item ID and revision, author device, time; never the name, value or purpose), written by human and `machine` devices | Encrypted audit stream |
 | Audit of member changes (`member_add`, `role_set`, `member_remove`: the member account, its roles and its device IDs, as the membership log already names them) and of remote MCP calls (`mcp_call`: client ID, relay tool and outcome code, never arguments or results); field sets in [spec §7.1](../protocol/v1/spec.md#71-event-plaintext) | Encrypted audit stream |
 
 ## Visible operational metadata (unavoidable)
@@ -39,6 +40,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Membership log in clear (signed): accounts, device IDs, device public keys, roles, device kind, `needs_rotate` item IDs, `device_remove.reason`, recovery signing public keys, removal and `role_set` `log_fence` positions and `log_head` values, `wraps_digest` values | Enforcing membership and roles; the recovery identity may read it |
 | Wrap headers: recipient device ID, ephemeral public key, Argon2id salt and `t`/`m`/`p`; which membership event each device wrap set belongs to (kept after its recipients are removed) | Delivering the right wrap to each device and serving each signed set whole |
 | Checkpoint fields (sequences, digests, author, timestamp) | Relayed to devices for anti-rollback |
+| Attested appender of each audit entry: the `device_id` of the device whose authenticated request appended it ([spec §7](../protocol/v1/spec.md#7-encrypted-audit-stream)), and the count of entries per `machine` device | Returned with the entry so readers can flag an entry that names another device or a machine's non-read event; enforcing `machine_audit_entries_per_device` |
 | Timestamps and ciphertext sizes | Inherent to storage; sizes leak approximate value length |
 | Token claims: `sub`, `sid`, `did`, `scope`, `jti`, `session_kind` (`email_otp`, `api_key_device`, `machine`, `browser`) | Authentication, authorization and revocation; `browser` restricts the dashboard device |
 | MCP token claims: `sub`, `client_id`, `grant_id` (= `sid`), `scope`, `jti` | Authorizing and revoking an MCP grant |

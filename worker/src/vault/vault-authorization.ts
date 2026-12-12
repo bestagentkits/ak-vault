@@ -54,8 +54,11 @@ const WRITE: readonly Scope[] = ['vault:write'];
 
 /**
  * Scope and role per op. Spec §9.4: `reader` members and `machine` devices are
- * read-only, so checkpoint and audit appends need `vault:write` and a writer;
- * read-only devices still read both streams.
+ * read-only, so checkpoint appends need `vault:write` and a writer; read-only
+ * devices still read both streams. The one exception is the audit append: a
+ * `machine` device may record its own reads (`audit_appender`), at the current
+ * epoch, without a checkpoint and within `machine_audit_entries_per_device`
+ * (enforced in the audit store). A human `reader` stays refused.
  */
 const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdentityOp>, { scope: readonly Scope[]; role: RoleRule }> = {
   'membership.get': { scope: READ, role: 'any_device' },
@@ -66,7 +69,7 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
   'checkpoints.get': { scope: READ, role: 'any_device' },
   'checkpoints.post': { scope: WRITE, role: 'writer' },
   'audit.get': { scope: READ, role: 'any_device' },
-  'audit.post': { scope: WRITE, role: 'writer' },
+  'audit.post': { scope: WRITE, role: 'audit_appender' },
   'recovery.get': { scope: READ, role: 'human_owner' },
   'recovery.put': { scope: WRITE, role: 'human_owner' },
   // Remote access (spec §9.6).

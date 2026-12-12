@@ -73,6 +73,7 @@ func auditItemFields(extra map[string]auditFieldCheck) map[string]auditFieldChec
 var auditEventSchemas = map[string]auditTypeSchema{
 	"item_put":                   {required: auditItemFields(nil)},
 	"item_delete":                {required: auditItemFields(nil)},
+	"secret_read":                {required: auditItemFields(nil)},
 	"conflict_settled":           {required: auditItemFields(nil)},
 	"device_add":                 {required: map[string]auditFieldCheck{"subject_device_id": auditID}},
 	"device_remove":              {required: map[string]auditFieldCheck{"subject_device_id": auditID}},
@@ -98,6 +99,46 @@ var AuditEventTypes = func() []string {
 	sort.Strings(out)
 	return out
 }()
+
+// AuditReadEventTypes are the read event types (spec §7.1): the only types a
+// machine device may write. An entry the Worker attests to a non-human device
+// with any other type is flagged.
+var AuditReadEventTypes = []string{"secret_read"}
+
+// Flags AuditAttestationFlags raises, in this order (spec §7.1).
+const (
+	AuditFlagDeviceIDMismatch    = "device_id_mismatch"
+	AuditFlagMachineNonReadEvent = "machine_non_read_event"
+)
+
+// AuditAttestationFlags compares a decrypted event with the device the Worker
+// attests appended it (the device_id beside each entry of GET /audit, spec §7).
+// An empty attestedDeviceID means the entry carries no attestation: nothing is
+// flagged. attestedKind is that device's kind in the membership state (current
+// devices or removals); any value other than "human", the empty string
+// included, counts as a machine, so a device the reader cannot place fails
+// closed. Flags are warnings; they never refuse the entry or the chain.
+func AuditAttestationFlags(ev AuditEvent, attestedDeviceID, attestedKind string) []string {
+	flags := []string{}
+	if attestedDeviceID == "" {
+		return flags
+	}
+	if ev.DeviceID != attestedDeviceID {
+		flags = append(flags, AuditFlagDeviceIDMismatch)
+	}
+	if attestedKind != "human" {
+		read := false
+		for _, t := range AuditReadEventTypes {
+			if ev.Type == t {
+				read = true
+			}
+		}
+		if !read {
+			flags = append(flags, AuditFlagMachineNonReadEvent)
+		}
+	}
+	return flags
+}
 
 // AuditEvent is a parsed audit event. Known is true for a type spec §7.1
 // defines; Fields then holds every field of that type besides the envelope.

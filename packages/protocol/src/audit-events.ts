@@ -58,6 +58,7 @@ const ITEM_FIELDS = { item_id: asId, revision };
 const AUDIT_EVENT_SCHEMAS: Record<string, TypeSchema> = {
   item_put: { required: ITEM_FIELDS },
   item_delete: { required: ITEM_FIELDS },
+  secret_read: { required: ITEM_FIELDS },
   conflict_settled: { required: ITEM_FIELDS },
   device_add: { required: { subject_device_id: asId } },
   device_remove: { required: { subject_device_id: asId } },
@@ -75,6 +76,40 @@ const AUDIT_EVENT_SCHEMAS: Record<string, TypeSchema> = {
 };
 
 export const AUDIT_EVENT_TYPES: readonly string[] = Object.keys(AUDIT_EVENT_SCHEMAS).sort();
+
+/**
+ * Read event types (spec §7.1): the only types a `machine` device may write. An entry
+ * the Worker attests to a non-human device with any other type is flagged.
+ */
+export const AUDIT_READ_EVENT_TYPES: readonly string[] = ['secret_read'];
+
+/** Flags `auditAttestationFlags` raises, in this order (spec §7.1). */
+export const AUDIT_ATTESTATION_FLAGS = ['device_id_mismatch', 'machine_non_read_event'] as const;
+export type AuditAttestationFlag = (typeof AUDIT_ATTESTATION_FLAGS)[number];
+
+/**
+ * Compare a decrypted event with the device the Worker attests appended it (the
+ * `device_id` beside each entry of `GET /audit`, spec §7). `attestedDeviceId` null
+ * means the entry carries no attestation (appended before the Worker recorded one):
+ * nothing is flagged. `attestedKind` is that device's `kind` in the membership state
+ * (current devices or removals); null, or any value other than `human`, counts as a
+ * machine, so a device the reader cannot place fails closed.
+ *
+ * - `device_id_mismatch`: the event names a device other than the attested one.
+ * - `machine_non_read_event`: a non-human attested device wrote a type outside
+ *   `AUDIT_READ_EVENT_TYPES` (an unknown type included).
+ *
+ * Flags are warnings to show the reader; they never refuse the entry or the chain.
+ * The attestation is the Worker's word: it detects a member device writing in
+ * another device's name, not a server that lies about who appended.
+ */
+export function auditAttestationFlags(event: Pick<AuditEvent, 'type' | 'device_id'>, attestedDeviceId: string | null, attestedKind: string | null): AuditAttestationFlag[] {
+  if (attestedDeviceId === null) return [];
+  const flags: AuditAttestationFlag[] = [];
+  if (event.device_id !== attestedDeviceId) flags.push('device_id_mismatch');
+  if (attestedKind !== 'human' && !AUDIT_READ_EVENT_TYPES.includes(event.type)) flags.push('machine_non_read_event');
+  return flags;
+}
 
 const ENVELOPE_KEYS = ['v', 'type', 'device_id', 'ts'];
 
