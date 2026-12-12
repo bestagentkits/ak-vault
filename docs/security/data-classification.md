@@ -136,7 +136,9 @@ vault. IndexedDB is readable by script running in the page, which is why the
   with are secrets. Its bookmarks go on the incident issue, not into logs.
 - Allowed fields: route template, status, stable error code, vault ID, device ID,
   latency, sizes; for MCP and the relay also tool name, `client_id`, relay close code
-  and outcome. Item IDs appear only where the request path already carries them.
+  and outcome; for a membership append verified by full replay, the stable code
+  `membership_resume_fallback` and its reason (`missing`, `stale`, `invalid`) and
+  nothing else. Item IDs appear only where the request path already carries them.
 - Client IPs are not written to application logs. If a rate limiter keys on them,
   they stay inside its counters.
 - Cloudflare platform invocation logs are disabled
