@@ -5,7 +5,7 @@
  */
 import { env } from 'cloudflare:workers';
 import { runInDurableObject } from 'cloudflare:test';
-import { randomBytes, randomId } from '@ak-vault/protocol';
+import { MAX_AUDIT_SUBJECT_DEVICES, randomBytes, randomId } from '@ak-vault/protocol';
 import { describe, expect, it } from 'vitest';
 import { LIMITS } from '../src/limits.js';
 import { RECORD_USAGE_KEY } from '../src/vault/item-store.js';
@@ -114,6 +114,11 @@ describe('record caps', () => {
   it('limits are published', () => {
     expect(LIMITS.records_per_vault).toBeGreaterThan(LIMITS.items_per_vault);
     expect(LIMITS.record_bytes_per_vault).toBeGreaterThan(LIMITS.envelope_max_bytes);
+  });
+
+  it('every device a vault can hold fits the audit subject_device_ids bound', () => {
+    // devices_per_vault plus the recovery enrollment slot; raising the protocol constant is a protocol change.
+    expect(LIMITS.devices_per_vault + 1).toBeLessThanOrEqual(MAX_AUDIT_SUBJECT_DEVICES);
   });
 
   it('tracks exact record count and bytes, seeding from the table when the counter is missing', async () => {
