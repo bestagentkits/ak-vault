@@ -38,11 +38,14 @@ import {
   validateProfile,
   verifyHello,
   verifyResult,
+  verifyMembershipChain,
   verifySealKeyDoc,
+  verifySealKeyDocAgainstState,
   wrapToDevice,
   x25519Shared,
   type DeviceKx,
   type DeviceSigner,
+  type MembershipState,
   type OpenedSealedOp,
   type SealedDrainContext,
 } from '../src/index.js';
@@ -76,6 +79,37 @@ describe('seal-key.json', () => {
   });
   it.each(named(v.invalid))('refuses %s', (_n, c) => {
     expectCode(() => verifySealKeyDoc(c.doc, sharedChain, { vaultId: c.vault_id, ...vkOf(c.vk), ...pinsOf(c) }), c.expect_error);
+  });
+
+  // The cached-state path must agree with the chain replay on every case whose
+  // outcome does not come from verifying the chain itself (anchor, checkpoint).
+  const headState = verifyMembershipChain(sharedChain, { vaultId: v.vault_id });
+  const prefixAt = (seq: number) => verifyMembershipChain(sharedChain.slice(0, seq + 1), { vaultId: v.vault_id });
+  const chainLevel = (c: { trusted_anchor?: string; witnessed_checkpoint?: unknown }) =>
+    c.trusted_anchor !== undefined || c.witnessed_checkpoint !== undefined;
+  it.each(named(v.cases))('verifies %s against the cached state', (_n, c) => {
+    const seen: number[] = [];
+    const stateAt = (seq: number) => (seen.push(seq), prefixAt(seq));
+    expect(verifySealKeyDocAgainstState(c.doc, headState, stateAt, { vaultId: v.vault_id, ...vkOf(c.vk) })).toEqual(c.doc);
+    // A document at the head never replays; one below it replays its prefix once.
+    expect(seen).toEqual(c.doc.membership_seq === headState.seq ? [] : [c.doc.membership_seq]);
+  });
+  it.each(named(v.invalid.filter((c: { trusted_anchor?: string; witnessed_checkpoint?: unknown }) => !chainLevel(c))))(
+    'refuses %s against the cached state',
+    (_n, c) => {
+      expectCode(() => verifySealKeyDocAgainstState(c.doc, headState, prefixAt, { vaultId: c.vault_id, ...vkOf(c.vk) }), c.expect_error);
+    },
+  );
+  it('refuses a cached state of another vault', () => {
+    const c = named(v.cases).find(([n]) => n === 'after_second_rekey_epoch3')![1];
+    const otherHead: MembershipState = { ...headState, vault_id: v.invalid.find((i: { name: string }) => i.name === 'other_vault').vault_id };
+    expectCode(() => verifySealKeyDocAgainstState(c.doc, otherHead, prefixAt, { vaultId: v.vault_id }), 'bad_request');
+  });
+  it('refuses a stateAt that answers for another membership_seq', () => {
+    const c = named(v.cases).find(([n]) => n === 'owner_removed_later_signed_before_removal')![1];
+    expect(c.doc.membership_seq).toBeLessThan(headState.seq);
+    const wrongSeq = (seq: number) => prefixAt(seq + 1);
+    expectCode(() => verifySealKeyDocAgainstState(c.doc, headState, wrongSeq, { vaultId: v.vault_id }), 'bad_request');
   });
   it.each(named(v.replace_cases))('replace accepts %s', (_n, c) => expect(() => checkSealKeyDocReplace(c.stored, c.incoming)).not.toThrow());
   it.each(named(v.replace_invalid))('replace refuses %s', (_n, c) => expectCode(() => checkSealKeyDocReplace(c.stored, c.incoming), c.expect_error));
