@@ -51,6 +51,18 @@ export function logMcpCall(entry: { tool: string; outcome: string; ms: number; c
   console.log(JSON.stringify({ route: '/mcp', tool: entry.tool, outcome: entry.outcome, ms: entry.ms, client: entry.client, account: entry.account, audited: entry.audited }));
 }
 
+/** Why a membership append could not resume from the stored state (see `MembershipStore`). */
+export type MembershipResumeFallbackReason = 'missing' | 'stale' | 'invalid';
+
+/**
+ * The Worker verified the membership chain by full replay instead of resuming from
+ * its stored state. The stable code and reason only: never the state, its facts,
+ * hashes, accounts or device IDs.
+ */
+export function logMembershipResumeFallback(reason: MembershipResumeFallbackReason): void {
+  console.log(JSON.stringify({ code: 'membership_resume_fallback', reason }));
+}
+
 export function logRequest(entry: OperationalLogEntry): void {
   const line: Record<string, string | number> = { route: entry.route, status: entry.status, ms: entry.ms };
   if (entry.code) line['code'] = entry.code;

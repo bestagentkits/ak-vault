@@ -1,5 +1,5 @@
 /** Handlers for genesis, membership append/read and wrap-set reads. */
-import { parseMembershipEvent, verifyDeviceWraps, verifyRekeyWraps, type JsonObject, type MembershipEvent, type MembershipState, type X25519Wrap } from '@ak-vault/protocol';
+import { parseMembershipEvent, verifyDeviceWraps, verifyRekeyWraps, type JsonObject, type MembershipEvent, type MembershipResumePoint, type MembershipState, type X25519Wrap } from '@ak-vault/protocol';
 import { ApiError, okResult, type ApiResult } from '../http/errors.js';
 import { LIMITS } from '../limits.js';
 import { logHeadAt } from './change-log-heads.js';
@@ -82,18 +82,19 @@ function checkDeviceCount(event: MembershipEvent, next: MembershipState, recover
 }
 
 /** `PUT /v1/vaults/:vid` with `{event: genesis, wraps: [...]}` (already verified by the guard). */
-export function handleGenesis(sql: SqlStorage, store: MembershipStore, body: JsonObject, genesis: MembershipState): ApiResult {
+export function handleGenesis(sql: SqlStorage, store: MembershipStore, body: JsonObject, point: MembershipResumePoint): ApiResult {
   if (store.state() !== null) throw new ApiError('conflict', { message: 'vault already exists' });
+  const genesis = point.state;
   const event = parseMembershipEvent(body['event']);
   const wraps = verifyEventWraps(event, body['wraps'], genesis);
-  store.persist(event, genesis);
+  store.persist(event, point);
   storeWrapSet(sql, genesis.seq, wraps);
   return okResult({ membership: membershipSummary(genesis), wraps_stored: wraps.length }, 201);
 }
 
 /**
- * `POST /membership` with `{event, wraps?, bundle?}`. `next` is the verified chain
- * state including `event`. The event, its wrap set (checked against the signed
+ * `POST /membership` with `{event, wraps?, bundle?}`. `point` is the verified chain
+ * position including `event`. The event, its wrap set (checked against the signed
  * digest) and, for `recovery_rotate`, the resealed recovery bundle land in one
  * transaction, so the chain never trusts a recovery key the stored bundle lacks.
  */
@@ -102,9 +103,10 @@ export function handleMembershipPost(
   store: MembershipStore,
   vaultId: string,
   body: JsonObject,
-  next: MembershipState,
+  point: MembershipResumePoint,
   opts: { refuseLegacyRoleSet: boolean },
 ): ApiResult {
+  const next = point.state;
   requireKeys(body, ['event'], ['wraps', 'bundle']);
   const event = parseMembershipEvent(body['event']);
   const rotating = event.type === 'recovery_rotate';
@@ -115,7 +117,7 @@ export function handleMembershipPost(
   const recoveryEnrollment = event.type === 'device_add' && event.author === before.recovery_author;
   checkDeviceCount(event, next, recoveryEnrollment);
   const requiredRekey = event.type === 'rekey' && before.rekey_required;
-  store.persist(event, next);
+  store.persist(event, point);
   storeWrapSet(sql, next.seq, wraps, requiredRekey || recoveryEnrollment);
   const bundleSeq = rotating ? storeRecoveryBundle(sql, vaultId, body['bundle']) : null;
   if (rotating) recordRecoveryRotate(sql, next.seq);

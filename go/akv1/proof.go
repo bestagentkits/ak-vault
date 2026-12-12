@@ -76,7 +76,7 @@ func parseProofObject(v any) (TransportProof, error) {
 	return p, nil
 }
 
-// BuildProof returns the AKV-Proof header value `b64(cjson(proof)) "." b64(sig)`.
+// BuildProof returns the AKV-Auth-Proof header value `b64(cjson(proof)) "." b64(sig)`.
 func BuildProof(a BuildProofArgs) (string, error) {
 	jti := a.JTI
 	if jti == "" {
@@ -153,7 +153,7 @@ type VerifyProofOptions struct {
 	IsReplay func(jti string) bool
 }
 
-// VerifyProof verifies an AKV-Proof header. A bad signature is
+// VerifyProof verifies an AKV-Auth-Proof header. A bad signature is
 // CodeInvalidSignature; everything else (malformed, wrong htm/htu, outside the
 // time window, wrong ath/bh, replayed jti) is CodeUnauthorized.
 func VerifyProof(header string, o VerifyProofOptions) (TransportProof, error) {

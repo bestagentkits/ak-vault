@@ -2,7 +2,8 @@
  * `POST /internal/v1/revocations` — the ak-web revocation feed.
  *
  * Authentication: `AKV-Webhook-Timestamp: <unix seconds>` and
- * `AKV-Webhook-Signature: <b64url HMAC-SHA256(secret, utf8(ts) || "\n" || body)>`.
+ * `AKV-Webhook-Auth-Signature: <b64url HMAC-SHA256(secret, utf8(ts) || "\n" || body)>`
+ * (the old name `AKV-Webhook-Signature` is still accepted, spec §9 item 3).
  * The timestamp must be within ±300 s; the body's `event_id` is single-use.
  * During a secret rotation the previous secret is also accepted when configured.
  * Missing secret configuration fails closed (503). Always on, even when the
@@ -14,6 +15,7 @@ import { b64decode, concatBytes, parseJson, utf8Decode, utf8Encode } from '@ak-v
 import type { Env } from '../env.js';
 import { ApiError, okResult, type ApiResult } from '../http/errors.js';
 import { readBodyCapped } from '../http/read-body-capped.js';
+import { webhookSignatureHeader } from '../http/renamed-header.js';
 import { REVOCATION_REGISTRY_NAME } from '../auth/revocation-check.js';
 import type { RevocationBatch } from '../revocation/revocation-registry.js';
 
@@ -70,7 +72,7 @@ export async function handleRevocationWebhook(request: Request, env: Env, nowMs 
   if (secrets.length === 0) throw new ApiError('unauthorized', { status: 503, message: 'webhook not configured' });
 
   const tsHeader = request.headers.get('AKV-Webhook-Timestamp') ?? '';
-  const sigHeader = request.headers.get('AKV-Webhook-Signature') ?? '';
+  const sigHeader = webhookSignatureHeader(request.headers) ?? '';
   if (!/^\d{1,12}$/.test(tsHeader)) throw new ApiError('unauthorized');
   if (Math.abs(Math.floor(nowMs / 1000) - Number(tsHeader)) > WEBHOOK_WINDOW_SECONDS) throw new ApiError('unauthorized');
   let signature: Uint8Array;

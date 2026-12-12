@@ -39,7 +39,7 @@
  * recovery material, even on an owner-role device. It may only store the first
  * bundle of a vault that has none (the genesis seal).
  */
-import { b64decodeLength, deviceIdFromSignPub, parseMembershipEvent, type DeviceRecord, type JsonObject, type MembershipState } from '@ak-vault/protocol';
+import { b64decodeLength, deviceIdFromSignPub, parseMembershipEvent, type DeviceRecord, type JsonObject, type MembershipResumePoint, type MembershipState } from '@ak-vault/protocol';
 import type { Scope } from '../auth/jwt-verify.js';
 import { ApiError } from '../http/errors.js';
 import { MembershipStore } from './membership-store.js';
@@ -54,8 +54,11 @@ const WRITE: readonly Scope[] = ['vault:write'];
 
 /**
  * Scope and role per op. Spec §9.4: `reader` members and `machine` devices are
- * read-only, so checkpoint and audit appends need `vault:write` and a writer;
- * read-only devices still read both streams.
+ * read-only, so checkpoint appends need `vault:write` and a writer; read-only
+ * devices still read both streams. The one exception is the audit append: a
+ * `machine` device may record its own reads (`audit_appender`), at the current
+ * epoch, without a checkpoint and within `machine_audit_entries_per_device`
+ * (enforced in the audit store). A human `reader` stays refused.
  */
 const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdentityOp>, { scope: readonly Scope[]; role: RoleRule }> = {
   'membership.get': { scope: READ, role: 'any_device' },
@@ -66,7 +69,7 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
   'checkpoints.get': { scope: READ, role: 'any_device' },
   'checkpoints.post': { scope: WRITE, role: 'writer' },
   'audit.get': { scope: READ, role: 'any_device' },
-  'audit.post': { scope: WRITE, role: 'writer' },
+  'audit.post': { scope: WRITE, role: 'audit_appender' },
   'recovery.get': { scope: READ, role: 'human_owner' },
   'recovery.put': { scope: WRITE, role: 'human_owner' },
   // Remote access (spec §9.6).
@@ -123,8 +126,8 @@ export interface Authorized {
   device: DeviceRecord | null;
   /** Parsed body for mutations. */
   body: JsonObject | null;
-  /** Verified next membership state (recovery enrollment only; computed during auth). */
-  next?: MembershipState;
+  /** Verified next membership point (genesis and recovery enrollment; computed during auth). */
+  next?: MembershipResumePoint;
 }
 
 /**
@@ -140,13 +143,14 @@ function authorizeGenesis(req: VaultRequest, sql: SqlStorage | null): Authorized
   refuseBrowserSession(req);
   const body = parseBodyObject(req.body);
   requireKeys(body, ['event'], ['wraps']);
-  const state = MembershipStore.verifyGenesis(body['event'], req.vaultId);
+  const next = MembershipStore.verifyGenesis(body['event'], req.vaultId);
+  const state = next.state;
   const author = parseMembershipEvent(body['event']).author;
   if (author !== req.claims.did || state.owner_account !== req.claims.sub) throw new ApiError('forbidden');
   const device = state.devices.find((d) => d.device_id === author)!;
   verifyRequestProof(sql, req, device.sign_pub);
   requireScope(req.claims.scope, WRITE);
-  return { state, device, body };
+  return { state, device, body, next };
 }
 
 function authorizeMembershipPost(req: VaultRequest, sql: SqlStorage, store: MembershipStore): Authorized {
@@ -169,7 +173,7 @@ function authorizeMembershipPost(req: VaultRequest, sql: SqlStorage, store: Memb
   const event = parseMembershipEvent(body['event']);
   if (event.type !== 'device_add' || event.author !== state.recovery_author) throw new ApiError('forbidden');
   const next = store.verifyAppend(body['event']);
-  const device = next.devices.find((d) => d.device_id === req.claims.did);
+  const device = next.state.devices.find((d) => d.device_id === req.claims.did);
   if (!device || device.account !== req.claims.sub) throw new ApiError('forbidden');
   verifyRequestProof(sql, req, device.sign_pub);
   requireScope(req.claims.scope, WRITE);

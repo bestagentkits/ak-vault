@@ -19,6 +19,10 @@ export interface UpgradeOptions {
   /** Extra or replacement token claims. */
   claims?: Record<string, unknown>;
   proof?: string | null;
+  /** Header names the proof is sent under; default the current `AKV-Auth-Proof` only. */
+  proofHeaders?: string[];
+  /** Extra headers, set before the proof. */
+  headers?: Record<string, string>;
   /** `AKV-Device-Key` value; default the device's sign_pub, `null` sends none. */
   deviceKey?: string | null;
   url?: string;
@@ -44,11 +48,11 @@ export function relayProof(device: TestDevice, token: string, ts = Date.now()): 
 /** Send the upgrade request; the raw Response (101 with `webSocket`, or a JSON error). */
 export async function upgrade(device: TestDevice, opts: UpgradeOptions = {}): Promise<Response> {
   const token = opts.token === undefined ? await relayToken(device, opts) : opts.token;
-  const headers: Record<string, string> = {};
+  const headers: Record<string, string> = { ...opts.headers };
   if (opts.upgrade !== false) headers['Upgrade'] = 'websocket';
   if (token) headers['Authorization'] = `Bearer ${token}`;
   const proof = opts.proof === undefined ? (token ? relayProof(device, token) : null) : opts.proof;
-  if (proof) headers['AKV-Proof'] = proof;
+  if (proof) for (const name of opts.proofHeaders ?? ['AKV-Auth-Proof']) headers[name] = proof;
   const deviceKey = opts.deviceKey === undefined ? device.keys.record.sign_pub : opts.deviceKey;
   if (deviceKey) headers['AKV-Device-Key'] = deviceKey;
   return worker.fetch(new Request(opts.url ?? RELAY_URL, { method: opts.method ?? 'GET', headers }), { ...env, ...opts.env } as Env);

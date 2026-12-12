@@ -257,6 +257,7 @@ var vectorHandlers = map[string]fileHandler{
 	"wrap-password.json":        checkWrapPassword,
 	"wrap-recovery.json":        checkWrapRecovery,
 	"membership.json":           checkMembership,
+	"membership-resume.json":    checkMembershipResume,
 	"records.json":              checkRecords,
 	"checkpoints.json":          checkCheckpoints,
 	"audit.json":                checkAudit,

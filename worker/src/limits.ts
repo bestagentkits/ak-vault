@@ -52,6 +52,12 @@ export const LIMITS = {
   audit_batch_max: 100,
   /** Max audit entries per vault. */
   audit_entries_per_vault: 100_000,
+  /**
+   * Max audit entries one `machine` device may append to a vault, over the vault's
+   * life (1% of `audit_entries_per_vault`), so one machine identity cannot fill the
+   * vault's audit stream. Human writers are bounded by the vault total only.
+   */
+  machine_audit_entries_per_device: 1_000,
   /** `GET /audit` page size. */
   audit_page_max: 500,
   /** Max wraps in one upload. */

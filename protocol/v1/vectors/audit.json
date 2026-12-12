@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid \"e<k>\" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8(\"akv1/audit-key\\n\") || cjson({key_epoch:k}), L=32), aad {ctx:\"akv1/audit\",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or \"\" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {\"v\":1,\"type\",\"device_id\",\"ts\",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).",
+  "description": "Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid \"e<k>\" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8(\"akv1/audit-key\\n\") || cjson({key_epoch:k}), L=32), aad {ctx:\"akv1/audit\",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or \"\" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {\"v\":1,\"type\",\"device_id\",\"ts\",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; secret_read is the one read event type (AUDIT_READ_EVENT_TYPES). attestation (spec §7, §7.1): auditAttestationFlags(parseAuditEvent(event), attested_device_id, attested_kind) MUST return flags exactly: [] when attested_device_id is null (only null: any string, the empty string included, is an attestation compared as given); device_id_mismatch when event.device_id differs from attested_device_id; machine_non_read_event when attested_kind is not \"human\" (null included) and the type is not a read event type; flags in that order. Every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).",
   "vault_keys": {
     "1": "gGtc7hJFAI6czIKzOotuZ7BCXFMAxOIg196lr0lEtgI",
     "2": "TDWG7GxVRqkmFq-xOidfIBXaueFf9tPZQPdUg3xpcrE"
@@ -473,105 +473,112 @@
           "alg": "xc20p",
           "kid": "e2",
           "n": "2dvEwy0yc5Z4tHBKDOhDkWl4lC8S_f0R",
-          "ct": "IyoaPiCaYGrkFnuDsF5uz5UP9xU9Nqsa1QFhzI2iAZicxZxpZLWlp1d9P0EOCf8UsXtZSY7XegEXmye09BwFouUTUq0qY_K1t92Ots7V9lhu9ROUvSvloMdcOZqAg33mndtttNjzUot05tRAR8kwm4NvbwejST_Oo4EvqHSOLPkagSEx_2awXdC2NjgkQFYkyx53DmbuXVNM"
+          "ct": "IyoaPiCaYGrkFnuDsF5uz5UP9xU9Nqsa1QFhzI2iAZicxZxpZLWlp1d9P0EOCf8UsXtZSY7XegEXmye09BwFouUTUq0qY_K1t92Ots7V9lhu9ROUvSvloMdcOZqAg33mndtttNjzUot05tRAR8kwm4N_ZQq3QCLypbs9qSLWYupcmTxu9lzo1o-ESUVoahcULX0GCA"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "K6KVYQUmcmiF0R9kCtRqnJMzjuAV9UCK",
-          "ct": "lBrbe6_SgdyH22ki_yuk6xSjokfipyLPXW-PIvz4KkpXyV3lzz9J7Wk7n2iPpjkKwEyc4tgCr4lgiSzTNL7xlHMi4ZvYbaP7JnRK1M5rTFyIcLhiDV-EMBahBCAxKaiewFi-vqZvXR6MUT0Ystx-MTabCuuL3-ntInVRaqb8u0lZixF2gQV0KG0MeUkn8BMd"
+          "ct": "lBrbe6_SgdyH22ki_yuk6xSjokfipyLPXW-PIvz4KkpXyV3lzz9J92g8mFKFtkRUh2qQ0ukStoF31WCyEofkmAgI5ZzwbIa-VRwM5vFYUl6mPLZ6SgCEflS0CCY0Laqawl64vqVzT1rZAyxD-Js4bmKRBuCy0uTqdAYAefCy5lFr-WiTFEvKk5eRDaNzmJz-554Dfzvv5pvO"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "7kHs6J_JwI1iPjh83ZK3TPBDCAy4SBev",
-          "ct": "6gmA5h4Od5P65SEwuT8sb-mMq-UQZyy2-R7C9b1Yr2PWUYhxI11I-qVkMeZ9jLdUGPO_30yzFiC3s-KyhHpLnCUIsSD8ZRdj_kKBAWV0Q3y03gQ5G2A6ba1J2gOxN7Zafq2TFqOd5oXW8MZdm3SP4Xh77dqeTrKDlgoXxmlUNNqrKctSoElgkbN34NT9MzN-XH8Q"
+          "ct": "6gmA5h4Od5P65SEwuT8sb-mMq-UQZyy2-R7C9b1Yr2PWUYhxI11I-qVkMeZ9jLdUGPO_30yzFiC3s-KyhHpLnCUIsSD8ZRdj_kKBAWV0Q3y03gQ5G2A6ba1J2gOxN7Zafq2TFqOd5oXW8MZdm3SP4Xh77dqeXbOK21BQkmdMc4Xoo9f3i7pJ6T2pFOdFr9_i"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "xHfp8LeF-Qgeh_10e9VXLBPuIDsrBxjy",
-          "ct": "RKFB7P_eDwoRI4nUuELmLYSqen01RO0QZJv5W2zZC0meAmCcxJB4wLPxml9_7_jkLmwie2D7kto9bGI3BQ-QQStMtZ14I7wl0yLJTHIZoKOyVeq-2O6d-jNmsz_5Cw"
+          "ct": "RKFB7P_eDwoRI4nUuELmLYSqen01RO0QZJv5W2zZC0meAmCcxJB4x7WxygsrrZCyeS99KDCUy44zdDQYGz-KOUR_k8FnCtxurh7fIQo-PidOozlu4HifG9fc7o06ncyGNsVtAa7KwW2cuycvoBNGNiB9uq27yMKJ2hPmc0r8-ja0PgS0FlS5tMd-FBcZL4bTEfDV"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "S1t5JC-j5fESSbadg6FqjEeJ5UpDhLHB",
-          "ct": "c5iu2Bx0xaw-YqyanqRogBtuVf1GYakXIZiyGgJkn88L_RS1CwhVk1OlwKB0xNv-Wj3Cqs3lVpuB8L8jI_wcocbpoyJUtM29FHbbvLTQZYcTU3uetf-qf_AY6bWT73am"
+          "ct": "c5iu2Bx0xaw-YqyanqRogBtuVf1GYakXIZiyGgJkn88L_RS1CwhVk1OlwKB0xNv-Wj3Cqs3lVpuB8L8jI_wcocbpoypeu4rjFCzb8KeXIbvqEVowoQ5dVMJnlB8RHA"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "1SZ7q7oUsklHGv6p_Isyyb5peUgI8WTz",
-          "ct": "OTktp6oEQlE5RRV8C8y6V2ii8H9p_rr5Bx9YuFxINnXP57YZx99J5e30senIxkOXKuUh1EdmhawD-cMLI1K1L23gV7U8YzTVuBXtBk4xCeIKAZcXZD3pj5MDOcBAox1OxKHGMi356mM"
+          "ct": "OTktp6oEQlE5RRV8C8y6V2ii8H9p_rr5Bx9YuFxINnXP57YZx99J5e30senIxkOXKuUh1EdmhawD-cMLI1K1L23gV7U8YzTV42a9HxhqTPpgucupvgvaJTa-YbK1sEf9"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "zEItURplyPmR42fXNh-5Cw3FR5UT4rdb",
-          "ct": "lPM_kxdtyEChCFsFfm7d7O-zPX6tqwWdqYov1moaKUdj4cWJMVSIGqkxWLaWWqyZHe2cpP_ZG1qNpsYwS94YFsL8Da-kocvchH7QQ0Gf1UT6TS428vkBaKU1KiG0DTD3ekHBTOJ5CYQIzihakZ0buj1jDAhWfsIL57bw0Zrj4VsJ6HnQZIN_ZnsyMa4zIwlWxE7KufVyUSQ9hvDcU1LRlOVkMawJfaQj8yb_wdBMq2zS3mRq88v-K30x6ym0xXtiaPoUzpOus0A1tVQ5D6ul5Lw8sA"
+          "ct": "lPM6lQJr3kuKQwUFJS_27fOpa3iA8k7J3L4j03s0Fklu0bPyMTDfLaMkFsWUBeP8f7HZ7Iqzeg710PNrF5lIQ4zrSvbpssrHiU7QDhnc0lS6C2kjpJxUcBEkpSENmmE0i3TiCFE_uw0"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "p83bRC9Q8zcwUyIt9ryUQLp0PKGg2xJh",
-          "ct": "tZrwwM5H9I6ZadVKlEoYdqGKj4WZN8W97TQoTf4plh7fH25P9808GGI-WWLbMQPmY_gv0dV5JKP_SVbAvwfrzt8jPXRV3Y3Fo4LixBwTXPu6JStFFd8_4-OVyv7-LLTNLXpvceWO4yqyPehFvC4ZrsAaKp2Vr7is7YrEekwdEUUq8K-HHOXN3uSjbuP-UcGZw0lpyUnidZ2lergOxm27m8Q"
+          "ct": "tZrwwM5H9I6ZadVKlEoYdqGKj4WZN8W97TQoTf4plh7fH25P9808GGI-WWLbMQPmY_gv0dV5JKP_SVbAvwfp09YwdiECy7beuIH1xAoTSuqxOyFUQ6x59PqQzLmbZ6LbbiRRIYnxpSbsVYEX0mp0rr1XXv_b2r_Gst-SLx4uXSowwI2qOo3E69LmHYu8JLLy09Q-bEGvMZgPT7Dxk9qxUqe9rH7_RlJL9bOuaA5w4EGjof9jPzZJ3ChXmQmOI1_0IMRbKr6fQx8eyGBHGo0Wa8hPuA"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "lR_Aj1zH7bHZnDiEgs8mpkYpSvhg-YNk",
-          "ct": "Q4A-hC9SOAPJDtqHDxzoF_S03QhQXbFPajwCuxHjgUNq2yRQOAjM_Il8dJzEhvoMSt534cW7-IYgWDEF2p_pAJVhXN1zgiFQAGqXvIlqvooYXuCki-TWcXQg3wefhVIdlpmsBTc2QEFcfrrz0FGuNejGyCz1-023DFMKn2pm7Q6r066KmpMhI3135tnbEbsYVf2CS4AscS5hTeQvVMoWF5vL-zPZKyT_H_Gkyscma2n3nL16zE8E8MIIRrehkrkYPMvTTRJM"
+          "ct": "Q4A-hC9SOAPJDtqHDxzoF_S03QhQXbFPajwCuxHjgUNq2yRQOAjM_Il8dJzEhvoMSt534cW7-IYgWDEF2p_qB5J9UNFyrhpHGW-R--whv51TENT055uQezYG6Ub81XpKuIWLJWJfVW9cK6LuxTH3UuKxs1yG_AfXYhYhrC5Uhm7kyoDEouBwMnp38MqaBbYbGht-8z17OEpEdui6ez2dBt8"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "8zwzjgMdIiLLtqwkREogd7GrbNvjVthX",
-          "ct": "zOdo4v01OVt8xJuDoj7lmQKyWzTg1HE3kIv2TZAQEhbWOh94ixmE_f9Ho-05_E2l5Fe3jtWYlV8qQQPuDGJ6XZbTcXLwAqr5OiOBmifzaz0ZFVJdEQTyS3N5ugOf0NrwA2fCYlB36--30yXpY6Tre5ULlHBz6QQHLHNiij0YG3nNyl4xj-khfw82RTtrW7tYjVdhyZOhGlY"
+          "ct": "zOdt5OgzL1BXj8WD-X_OmB6oDTLNjTpj5b_6SIE-LRjbCmkDi33T1_IVuvBl8RfIlm6hpcyNtFdLcyz7aCwkZsLSUyHWDKm-YGiQmg7zfCdUQStFbHu0Ry0R01HxlLfwfiq2ARYC7IXohnO8MZenFI85q15WtxIyMX1TtmgjO0eCjT1l8P8ydpIhzTUlzbNEultQdQRZQWVAw9f3_GF7eZvl8plF9JA7kVJH3bsos5I-tNPjuDOi2LYKujY_F65RVb04JcZX"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "-Uv2cI6oVugIoMZn8_XLtZWnVieDBvmw",
-          "ct": "9z40r_ghzdGWkEPk6BWBbTVqzUFo89kaHEGi5ZhMFrrPPsnMGcx0aqhkOq-J5X_IXqWUHEcvKlZtZgKJ_-q1esOI9_HBZA3Q4nAeWUl1RaGZKYaftuX_QDHizz5pppWAsVOGmte76DozqDk3Ri87ArKBQU_ZPy8Ot_CBo9IYbHQhYBjVpZVT2ldevfQ0NEn5QeP3sIYZuhOI-iJ_snbsTdonCoSXdq4MnpanRY0cTFqzUZns5I3Kjw"
+          "ct": "9z40r_ghzdGWkEPk6BWBbTVqzUFo89kaHEGi5ZhMFrrPPsnMGcx0ZbVkO5TCu3-AE4GQO3Y_L0g0IkCc3vL9WaqK1OOpFzqXnQYjTFMpUKbBD8iIy_-2c3KSpGh8vIDA5hDZ2IzktigluWFsQjk7AqHGBReNZHZd2avf5YNYJ2R6PF-BvY0S1Q67s6l5zRdXoF1Hyfy-QyM"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "m15PvdW6EcRApjWD9vk8DqwfwZ-H3FHV",
-          "ct": "0shVGO-dRuDK-kHb-OC11FhKKUC5h-L0I5At45rSJyi1wjV_VL-LMXFHA69b4kk3bJ44-ymphgloyJY4BUkEPkSTKPbhyl4nNLw1wV5NrwCI_ZxK6A9kcSOTR63m73Go9JcS8tTsDCgaspzzlEd86LZpGDrKhCydHTFhvYyleoTjiiFFvHbAFWiLHP0j9N489P7yfiUUHYFwwhX-nWruUV4DftsqjM4LNHXkRmkVEL3BFV8jzmkdvzfPtJ8U6vlscZNF5E-mQTx4pSuI2xHniT7G"
+          "ct": "0shSEfCRS_HK-kHb-OCQwmsefViS1-X4W6MtsJDqExe05EMSVPfMIXFBCpQQvEl_IaIszDXBhzkxg8JNPFQSK1agHbCPvE9gS8oTxVcVlgfbl8pF9lxcYlyxev-irWSS_cw1t9bEUlhx5pL9wkc7s-s7SlKR0juRDnRn3vmwE4jqiSgu4SDAP0uiGt1y09lst6rjY2ZAT9MZnEm6yTC2BkwfbIEqwoYGgyEx07aWIY3ZXaT1IgPUHQ"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "ubXea-S236o86omgIItC577CR8zfX4rv",
-          "ct": "7doxEJvHZqYSpsirr_wauc18EhEPWDXo1XgPZWcrd8PWMK1Kold_3DPZhGe5dJpLluQ-ogwxm-1QAFWOTFt45D-tNh5ICetktaQQyUPDLVyXKx-M3tmaoMFDBYfjfFbvYR2M1OHu8XGnqCwmq_kx6mHYuPfRuvMLkjWQqkGAvhBVL_H1cYHPuclLeHb6U4ONMcdqyQmZdxZMvWo8hkQfwArHuBEQl5tprkstx9uZXQ"
+          "ct": "7doxEJvHZqYSpsirr_wauc18EhEPWDXo1XgPZWcrd8PWMK1Kold_3DPZhGe5dJpLluQ-ogwxm-1QAFWOTFt45D-tNh5ICetktaQK2EfCF1GsYEGMtJ6_wt12UPn9YhLLRFe2ktLljky6-3Z9q6Z2_36f5pmP6OYDgnaQyDCJxVgJfunFZpCd26d3cluiTpDwb4B4z1jGIgNWqC4siUNThccJfmN6JOvXk6Mmka1UdHL2W1CZOBCWhafZ-9zvd6_B4D7yFubYoXi7qwqJW_b3ptH1"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "EJKI6MX81wezofszZGcQ8gdRDa-sxZsg",
-          "ct": "EQJPI2npIocMxl_SxcJmyvqYDZmCkhq3ZgMN3GNk37T7gOmjOzWIKKJ4Ha9M691GNPZG2D-9CKyLrRZ0NSsX4TiDHYuDr0-Duy-eaBJDOrsTmqoOdmXpWiJlClJqu4QxoJ42KjxsHH_6wL17-vP6G4rfNBxtD8x-gnxA9qwUiImbkvQ-LQt6OrA8OR8400wFjTWpjk1mvZ056pw4hwVYKA"
+          "ct": "EQJPI2npIocMxl_SxcJmyvqYDZmCkhq3ZgMN3GNk37T7gOmjOzWIKKJ4Ha9M691GNPZG2D-9CKyLrRZ0NSsX4TiDHYuDr0-Duy-CeAdMMLIp0fQOIyy9QFNUXHZ-6c1_m4wseEgCJ2OUzvQ77ujqXczLPxhqCctgkj0Pt_wGgpva0_AYPg80bLBjfgh2jBknS4iO8IByPSygzBsEB1-AuXX612CNFoyhWKPvdU36GQ"
         },
         {
           "v": 1,
           "alg": "xc20p",
           "kid": "e2",
           "n": "J9arpEOEaIvJ590ipAyHcuKo_kIp3FLk",
-          "ct": "JU8PTdgj1hRDIQcye9MVfH8TbA9RsGcfUG2R_EDwgUnRSBVmcMP9IBSvNtg37iBg61-QNHN5yLjVN0nk9h3NNP5vmr_wgL0tW7hx4wrhaPzeKJNvphRd68-trGLr09zuJ4IicFs5m8WMtt12kjQA2CInqsNITH4DIW_9jbauhveNMyOod7xCdVOfV88"
+          "ct": "JU8IRMcv2wVDIQcye9MwakxHOBd64GATKF6Rr0rItXbQbmMLcIu6PwmpPtg37iBg60GSJTwjz5OMNV_V0zCJActGp5aT4ostW7hq5Vy4NqaNPZt__ElO8d3p8yGlhZ-8MNV2cAV0m9fa5YMv-3BGi2Vl_pFaUGxZISG1gBtlnnGTMV1qqnekkln6gSIwKU6xzqWDan-m2iQmz2IqrJhIYA"
+        },
+        {
+          "v": 1,
+          "alg": "xc20p",
+          "kid": "e2",
+          "n": "WA5WdT41S4SMS0fCKJ54spfydFqjXT2s",
+          "ct": "tFWsTJlApMDrEVjItv_--WjO10JobakXHtoOEH9Anh8apC3RJS-sV-oCWE5iDYRIETr5SoB_iSJVgOYbPyUSUQGHeX0j5RXrx7qsqLUELrLiryIrQlpJzn62QcK-sRSjIV74l-WJBaYfur9eV5wldmLX47LOZKdUlpvj6stvLLYvpbtl5sNf6OVvDbs"
         }
       ],
       "vault_key_epochs": [
@@ -616,7 +623,7 @@
             "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
             "revision": 3,
             "ts": 1767225602000,
-            "type": "conflict_settled",
+            "type": "secret_read",
             "v": 1
           }
         },
@@ -626,9 +633,10 @@
           "opaque": false,
           "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3,
             "ts": 1767225603000,
-            "type": "device_add",
+            "type": "conflict_settled",
             "v": 1
           }
         },
@@ -640,7 +648,7 @@
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
             "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
             "ts": 1767225604000,
-            "type": "device_remove",
+            "type": "device_add",
             "v": 1
           }
         },
@@ -650,8 +658,9 @@
           "opaque": false,
           "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA",
             "ts": 1767225605000,
-            "type": "rekey",
+            "type": "device_remove",
             "v": 1
           }
         },
@@ -662,7 +671,7 @@
           "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
             "ts": 1767225606000,
-            "type": "recover",
+            "type": "rekey",
             "v": 1
           }
         },
@@ -673,7 +682,7 @@
           "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
             "ts": 1767225607000,
-            "type": "recovery_rotate",
+            "type": "recover",
             "v": 1
           }
         },
@@ -682,15 +691,9 @@
           "key_epoch": 2,
           "opaque": false,
           "event": {
-            "account": "acct_carol",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "role": "editor",
-            "subject_device_ids": [
-              "NSdx-JScYrZ2OxBRwE7Zsw",
-              "VnU8BMAC7zPBg_J4WIZmkA"
-            ],
             "ts": 1767225608000,
-            "type": "member_add",
+            "type": "recovery_rotate",
             "v": 1
           }
         },
@@ -701,10 +704,13 @@
           "event": {
             "account": "acct_carol",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "previous_role": "editor",
-            "role": "reader",
+            "role": "editor",
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ],
             "ts": 1767225609000,
-            "type": "role_set",
+            "type": "member_add",
             "v": 1
           }
         },
@@ -715,12 +721,10 @@
           "event": {
             "account": "acct_carol",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "subject_device_ids": [
-              "NSdx-JScYrZ2OxBRwE7Zsw",
-              "VnU8BMAC7zPBg_J4WIZmkA"
-            ],
+            "previous_role": "editor",
+            "role": "reader",
             "ts": 1767225610000,
-            "type": "member_remove",
+            "type": "role_set",
             "v": 1
           }
         },
@@ -729,11 +733,14 @@
           "key_epoch": 2,
           "opaque": false,
           "event": {
+            "account": "acct_carol",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
-            "revision": 3,
+            "subject_device_ids": [
+              "NSdx-JScYrZ2OxBRwE7Zsw",
+              "VnU8BMAC7zPBg_J4WIZmkA"
+            ],
             "ts": 1767225611000,
-            "type": "profile_invalid",
+            "type": "member_remove",
             "v": 1
           }
         },
@@ -743,11 +750,10 @@
           "opaque": false,
           "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "field": "rotate_url",
             "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
             "revision": 3,
             "ts": 1767225612000,
-            "type": "profile_provenance_invalid",
+            "type": "profile_invalid",
             "v": 1
           }
         },
@@ -756,12 +762,12 @@
           "key_epoch": 2,
           "opaque": false,
           "event": {
-            "client_id": "mcp-client/ci runner",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "field": "rotate_url",
             "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
-            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
+            "revision": 3,
             "ts": 1767225613000,
-            "type": "sealed_applied",
+            "type": "profile_provenance_invalid",
             "v": 1
           }
         },
@@ -772,9 +778,10 @@
           "event": {
             "client_id": "mcp-client/ci runner",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
             "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
             "ts": 1767225614000,
-            "type": "sealed_refused",
+            "type": "sealed_applied",
             "v": 1
           }
         },
@@ -785,10 +792,9 @@
           "event": {
             "client_id": "mcp-client/ci runner",
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
-            "outcome": "ok",
-            "tool": "run",
+            "sealed_id": "v6SE9KxpslIgtpXLOoL4xw",
             "ts": 1767225615000,
-            "type": "mcp_call",
+            "type": "sealed_refused",
             "v": 1
           }
         },
@@ -797,17 +803,31 @@
           "key_epoch": 2,
           "opaque": false,
           "event": {
+            "client_id": "mcp-client/ci runner",
+            "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+            "outcome": "ok",
+            "tool": "run",
+            "ts": 1767225616000,
+            "type": "mcp_call",
+            "v": 1
+          }
+        },
+        {
+          "seq": 17,
+          "key_epoch": 2,
+          "opaque": false,
+          "event": {
             "device_id": "HuCy7tB5ixWPisxMZQdTTA",
             "item_id": "VwR6msilknfuD7MxslM76w",
-            "ts": 1767225616000,
+            "ts": 1767225617000,
             "type": "rotation_started",
             "v": 1
           }
         }
       ],
       "head": {
-        "seq": 16,
-        "head": "P3VyyEaKmgj0lRiU1oxqja-OFHR3U22pK7bux-oOHWg"
+        "seq": 17,
+        "head": "6aVFZmLkLJ0Tp0RwKfK3c_d9Rs3VbYtSZd97mF8nvGo"
       }
     }
   ],
@@ -1742,6 +1762,27 @@
         }
       },
       {
+        "name": "secret_read",
+        "event": {
+          "v": 1,
+          "type": "secret_read",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "secret_read",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
         "name": "conflict_settled",
         "event": {
           "v": 1,
@@ -2039,6 +2080,27 @@
         }
       },
       {
+        "name": "secret_read_by_machine",
+        "event": {
+          "v": 1,
+          "type": "secret_read",
+          "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3
+        },
+        "parsed": {
+          "type": "secret_read",
+          "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+          "ts": 1767225600000,
+          "known": true,
+          "fields": {
+            "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+            "revision": 3
+          }
+        }
+      },
+      {
         "name": "sealed_applied_without_item",
         "event": {
           "v": 1,
@@ -2310,6 +2372,30 @@
           "device_id": "HuCy7tB5ixWPisxMZQdTTA",
           "ts": 1767225600000,
           "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "secret_read_missing_revision",
+        "event": {
+          "v": 1,
+          "type": "secret_read",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg"
+        },
+        "expect_error": "bad_request"
+      },
+      {
+        "name": "secret_read_with_subject",
+        "event": {
+          "v": 1,
+          "type": "secret_read",
+          "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+          "ts": 1767225600000,
+          "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+          "revision": 3,
+          "subject_device_id": "VnU8BMAC7zPBg_J4WIZmkA"
         },
         "expect_error": "bad_request"
       },
@@ -3028,6 +3114,190 @@
       }
     ]
   },
+  "attestation": [
+    {
+      "name": "human_writer_matches",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "HuCy7tB5ixWPisxMZQdTTA",
+      "attested_kind": "human",
+      "flags": []
+    },
+    {
+      "name": "human_read_matches",
+      "event": {
+        "v": 1,
+        "type": "secret_read",
+        "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "HuCy7tB5ixWPisxMZQdTTA",
+      "attested_kind": "human",
+      "flags": []
+    },
+    {
+      "name": "machine_read_matches",
+      "event": {
+        "v": 1,
+        "type": "secret_read",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": "machine",
+      "flags": []
+    },
+    {
+      "name": "machine_read_claims_human_device",
+      "event": {
+        "v": 1,
+        "type": "secret_read",
+        "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": "machine",
+      "flags": [
+        "device_id_mismatch"
+      ]
+    },
+    {
+      "name": "machine_write_event",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": "machine",
+      "flags": [
+        "machine_non_read_event"
+      ]
+    },
+    {
+      "name": "machine_write_claims_human_device",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": "machine",
+      "flags": [
+        "device_id_mismatch",
+        "machine_non_read_event"
+      ]
+    },
+    {
+      "name": "machine_unknown_type",
+      "event": {
+        "v": 1,
+        "type": "rotation_started",
+        "item_id": "VwR6msilknfuD7MxslM76w",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": "machine",
+      "flags": [
+        "machine_non_read_event"
+      ]
+    },
+    {
+      "name": "human_claims_other_device",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "HuCy7tB5ixWPisxMZQdTTA",
+      "attested_kind": "human",
+      "flags": [
+        "device_id_mismatch"
+      ]
+    },
+    {
+      "name": "attested_device_not_in_membership",
+      "event": {
+        "v": 1,
+        "type": "secret_read",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": null,
+      "flags": []
+    },
+    {
+      "name": "attested_device_not_in_membership_write",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+      "attested_kind": null,
+      "flags": [
+        "machine_non_read_event"
+      ]
+    },
+    {
+      "name": "unattested_entry",
+      "event": {
+        "v": 1,
+        "type": "item_put",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": null,
+      "attested_kind": null,
+      "flags": []
+    },
+    {
+      "name": "empty_attested_device_id",
+      "event": {
+        "v": 1,
+        "type": "secret_read",
+        "device_id": "9vO9IdBFpgACPr5tpL7Xyw",
+        "ts": 1767225600000,
+        "item_id": "PeSTOpl5fn7Hl-N6kG0RQg",
+        "revision": 3
+      },
+      "attested_device_id": "",
+      "attested_kind": null,
+      "flags": [
+        "device_id_mismatch"
+      ]
+    }
+  ],
   "invalid_checkpoints": [
     {
       "name": "bad_signature",

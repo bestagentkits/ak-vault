@@ -4,9 +4,12 @@
  * session, with the key presented and proven, the revocation registry always consulted,
  * and a per-account budget. Every lease route is 404 unless both flags are on.
  */
+import { env } from 'cloudflare:workers';
+import { runDurableObjectAlarm } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { randomBytes, randomId } from '@ak-vault/protocol';
 import { REMOTE_ACCESS_LIMITS as L } from '../src/limits.js';
+import { IDLE_FLUSH_MS } from '../src/vault/request-replay-state.js';
 import { call, type TestDevice } from './helpers/api-client.js';
 import { mintToken } from './helpers/issuer.js';
 import { rateCounters } from './helpers/replay-state.js';
@@ -21,13 +24,35 @@ const broken = {
   },
 } as unknown as DurableObjectNamespace<never>;
 
-afterEach(() => {
+/** Vaults created while the clock is frozen; their idle flush alarms are drained after the test. */
+const frozenVaults: string[] = [];
+
+afterEach(async () => {
+  // Run each such vault's idle flush alarm now, past its due time, so it saves the session
+  // and none is left to fire later: an alarm still running when Vitest closes the file's RPC
+  // is an uncaught exception, and the runtime-log guard fails the run on it.
+  if (frozenVaults.length > 0) vi.setSystemTime(Date.now() + IDLE_FLUSH_MS);
+  for (const vaultId of frozenVaults.splice(0)) await runDurableObjectAlarm(env.VAULT.get(env.VAULT.idFromName(vaultId)));
   vi.useRealTimers();
   vi.restoreAllMocks();
 });
 
+/**
+ * Freeze the clock 10 s into a window so a burst cannot straddle a boundary. The window is
+ * one that has not started yet: a vault object arms its idle flush alarm from this clock,
+ * and workerd fires alarms by the real one. Frozen behind real time by more than
+ * `IDLE_FLUSH_MS`, the alarm would come due at once and re-arm itself for as long as the
+ * clock stays frozen, then make its last run while the file is torn down.
+ */
 function freezeIntoWindow(): void {
-  vi.useFakeTimers({ toFake: ['Date'], now: Math.floor(Date.now() / 60_000) * 60_000 + 10_000 });
+  vi.useFakeTimers({ toFake: ['Date'], now: Math.ceil(Date.now() / 60_000) * 60_000 + 10_000 });
+}
+
+/** A vault created under the frozen clock, recorded so its alarm is drained. */
+async function frozenVault(): Promise<VaultFixture> {
+  const fx = await VaultFixture.create();
+  frozenVaults.push(fx.vaultId);
+  return fx;
 }
 
 /** A sandbox that is really an enrolled (or removed) device, presenting its own key. */
@@ -137,7 +162,7 @@ describe('sandbox leases: lease identity', () => {
 
   it('spends one per-account budget across fresh request keys; refused proofs spend nothing', async () => {
     freezeIntoWindow();
-    const fx = await VaultFixture.create();
+    const fx = await frozenVault();
     await sealPubFor(fx, newSandbox(fx.owner.account));
     const before = (await rateCounters(fx.vaultId, 'lease_identity'))[0]?.count ?? 0;
     for (let i = 0; i < 5; i++) expect((await sealKey(fx, newSandbox(fx.owner.account), { proofSecret: randomBytes(32) })).status).toBe(401);

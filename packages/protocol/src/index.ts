@@ -31,6 +31,7 @@
  * Membership (§4)
  * - `verifyMembershipChain(events, {trustedAnchor?, witnessedCheckpoint?, vaultId?}): MembershipState`.
  * - `buildGenesisEvent`, `nextMembershipEvent`, `signMembershipEvent`, `membershipEventHash`, `findDevice`.
+ * - `verifyMembershipChainForResume`, `resumeMembershipChain`, `parseMembershipResumePoint`: resumable chain verification (equals full replay).
  * - `validateWrapRecipients(state, wraps, {keyEpoch?, requireAll?}): X25519Wrap[]`, `wrapsDigest(wraps)`.
  * - `verifyRekeyWraps(rekeyEvent, wraps, {state?}): X25519Wrap[]` checks a wrap set against the signed `wraps_digest`.
  * - `verifyDeviceWraps(addEvent, wraps): X25519Wrap[]` checks the wraps delivered with genesis/device_add/member_add;
@@ -175,6 +176,7 @@ export {
   type VerifyChainOptions,
 } from './membership-types.js';
 export { buildGenesisEvent, findDevice, membershipEventHash, nextMembershipEvent, signMembershipEvent, verifyMembershipChain } from './membership-log.js';
+export { parseMembershipResumePoint, resumeMembershipChain, verifyMembershipChainForResume, type MembershipResumePoint, type ResumeChainOptions } from './membership-resume.js';
 export {
   addedDevices,
   validateWrapRecipients,
@@ -226,7 +228,18 @@ export {
   type VerifyAuditOptions,
   type AuditChainEntry,
 } from './audit.js';
-export { AUDIT_EVENT_TYPES, AUDIT_MCP_OUTCOMES, MAX_AUDIT_CLIENT_ID, MAX_AUDIT_SUBJECT_DEVICES, parseAuditEvent, type AuditEvent } from './audit-events.js';
+export {
+  AUDIT_ATTESTATION_FLAGS,
+  AUDIT_EVENT_TYPES,
+  AUDIT_MCP_OUTCOMES,
+  AUDIT_READ_EVENT_TYPES,
+  auditAttestationFlags,
+  MAX_AUDIT_CLIENT_ID,
+  MAX_AUDIT_SUBJECT_DEVICES,
+  parseAuditEvent,
+  type AuditAttestationFlag,
+  type AuditEvent,
+} from './audit-events.js';
 export { effectiveGrant, parsePolicy, type LocalGrant, type PortablePolicy } from './policy.js';
 export {
   MAX_POLICY_ITEM_IDS,
@@ -260,6 +273,7 @@ export {
   parseSealKeyDoc,
   signSealKeyDoc,
   verifySealKeyDoc,
+  verifySealKeyDocAgainstState,
   type SealKeyDoc,
   type UnsignedSealKeyDoc,
   type VerifySealKeyDocOptions,
@@ -289,6 +303,8 @@ export {
   APPROVAL_DECISIONS,
   APPROVAL_MAX_TTL_S,
   APPROVAL_MIN_TTL_S,
+  MAX_APPROVAL_EXEC_ENV,
+  MAX_APPROVAL_EXEC_PATH,
   approvalRequestDigest,
   openApprovalRequest,
   parseApprovalDecision,
@@ -300,6 +316,7 @@ export {
   verifyApprovalDecision,
   type ApprovalDecisionKind,
   type ApprovalDecisionWire,
+  type ApprovalExecScope,
   type ApprovalRequestWire,
   type ApprovalSubject,
   type OpenedApprovalRequest,

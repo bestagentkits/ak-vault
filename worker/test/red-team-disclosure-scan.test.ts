@@ -1,6 +1,6 @@
 /**
  * Red-team disclosure scan over the request surfaces an attacker or a buggy
- * client controls: query strings, path segments, headers (proof, idempotency
+ * client controls: query strings, path segments, headers (proof under both names, idempotency
  * key, device key, bearer), unknown routes, webhook bodies and refused writes.
  * Each carries a synthetic canary; afterwards every response body and header,
  * every console line and both Durable Object dumps must contain none of them.
@@ -77,6 +77,9 @@ describe('red team: planted plaintext in attacker-controlled request surfaces', 
     seen.push(fromCall(await fx.write(fx.owner, reused, 0, { name: CANARY_NAME, value: 'a' }, { idempotencyKey: CANARY_IDEM })));
     seen.push(fromCall(await fx.write(fx.owner, reused, 0, { name: CANARY_NAME, value: 'b' }, { idempotencyKey: CANARY_IDEM }))); // 422
     seen.push(fromCall(await fx.get(fx.owner, '/changes', { proof: CANARY_PROOF })));
+    // The old proof header name, alone and next to a valid proof under the new name (differing values).
+    seen.push(fromCall(await fx.get(fx.owner, '/changes', { proof: CANARY_PROOF, proofHeaders: ['AKV-Proof'] })));
+    seen.push(fromCall(await fx.get(fx.owner, '/changes', { headers: { 'AKV-Proof': CANARY_PROOF } })));
     // The device-key header is parsed only on the recovery-identity path: a fresh, not-enrolled device of the owner account.
     seen.push(fromCall(await fx.get(createDevice(fx.owner.account), '/recovery', { headers: { 'AKV-Device-Key': CANARY_DEVICE_KEY } })));
     seen.push(fromCall(await fx.get(fx.owner, '/changes', { token: CANARY_BEARER })));
@@ -90,16 +93,19 @@ describe('red team: planted plaintext in attacker-controlled request surfaces', 
     seen.push(fromCall(await call(fx.owner, 'PUT', `${vaultPath}/items/${randomId()}`, undefined, { rawBody: oversize })));
 
     // Revocation webhook: bad HMAC, then a correctly signed but malformed body.
-    const webhook = async (bytes: Uint8Array, signature?: string) => {
+    const webhook = async (bytes: Uint8Array, signature?: string, extra: Record<string, string> = {}, sigHeader = 'AKV-Webhook-Auth-Signature') => {
       const ts = String(Math.floor(Date.now() / 1000));
       const sig = signature ?? (await hmac(env.REVOCATION_WEBHOOK_SECRET!, ts, bytes));
-      return fromResponse(await fetchRaw('/internal/v1/revocations', { method: 'POST', body: bytes, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': sig } }));
+      return fromResponse(await fetchRaw('/internal/v1/revocations', { method: 'POST', body: bytes, headers: { ...extra, 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, [sigHeader]: sig } }));
     };
     seen.push(await webhook(utf8Encode(JSON.stringify({ v: 1, event_id: CANARY_WEBHOOK })), CANARY_WEBHOOK));
+    // The old signature header name, alone and next to a differing value under the new name.
+    seen.push(await webhook(utf8Encode(JSON.stringify({ v: 1, event_id: CANARY_WEBHOOK })), CANARY_WEBHOOK, {}, 'AKV-Webhook-Signature'));
+    seen.push(await webhook(utf8Encode(JSON.stringify({ v: 1, event_id: randomId(), revoke_sids: ['x'] })), undefined, { 'AKV-Webhook-Signature': CANARY_WEBHOOK }));
     seen.push(await webhook(utf8Encode(JSON.stringify({ v: 1, event_id: randomId(), revoke_sids: [], revoke_dids: [], min_iat: [], [CANARY_WEBHOOK]: CANARY_NAME }))));
     seen.push(await webhook(utf8Encode(`{"v":1,"event_id":"${CANARY_WEBHOOK}`)));
 
-    expect(seen.map((s) => s.status)).toEqual([200, 409, 200, 409, 400, 400, 400, 400, 404, 404, 200, 422, 401, 401, 401, 400, 400, 400, 400, 413, 401, 400, 400]);
+    expect(seen.map((s) => s.status)).toEqual([200, 409, 200, 409, 400, 400, 400, 400, 404, 404, 200, 422, 401, 401, 400, 401, 401, 400, 400, 400, 400, 413, 401, 401, 400, 400, 400]);
 
     const responses = seen.map((s) => s.text).join('\n');
     // The accepted write's own name and value are inside ciphertext only, so no response may carry them either.

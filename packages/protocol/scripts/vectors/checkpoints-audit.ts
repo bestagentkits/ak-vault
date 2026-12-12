@@ -2,6 +2,7 @@
 import {
   appendAuditEntry,
   auditAad,
+  auditAttestationFlags,
   checkRollback,
   cjsonBytes,
   computeStateDigest,
@@ -152,6 +153,7 @@ export function auditVectors(): Record<string, unknown> {
   const typed: Record<string, JsonObject> = {
     item_put: ev('item_put', itemFields),
     item_delete: ev('item_delete', itemFields),
+    secret_read: ev('secret_read', itemFields),
     conflict_settled: ev('conflict_settled', itemFields),
     device_add: ev('device_add', { subject_device_id: bobLaptop.record.device_id }),
     device_remove: ev('device_remove', { subject_device_id: bobLaptop.record.device_id }),
@@ -172,10 +174,21 @@ export function auditVectors(): Record<string, unknown> {
   const okEvent = (name: string, event: JsonObject) => ({ name, event, parsed: parseAuditEvent(event) });
   const badEvent = (name: string, code: string, event: unknown) => negative(name, code, { event }, () => parseAuditEvent(event));
   const without = (o: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key)) as JsonObject;
+  // Attestation (spec §7, §7.1): the event as decrypted, the device the Worker attests appended it
+  // (null: no attestation) and that device's kind in the membership state (null: not found).
+  const machineId = id('device/ci-machine');
+  const attest = (name: string, event: JsonObject, attested_device_id: string | null, attested_kind: string | null) => ({
+    name,
+    event,
+    attested_device_id,
+    attested_kind,
+    flags: auditAttestationFlags(parseAuditEvent(event), attested_device_id, attested_kind),
+  });
+  const machineRead = { ...typed['secret_read']!, device_id: machineId };
   return {
     version: 1,
     description:
-      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).',
+      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; secret_read is the one read event type (AUDIT_READ_EVENT_TYPES). attestation (spec §7, §7.1): auditAttestationFlags(parseAuditEvent(event), attested_device_id, attested_kind) MUST return flags exactly: [] when attested_device_id is null (only null: any string, the empty string included, is an attestation compared as given); device_id_mismatch when event.device_id differs from attested_device_id; machine_non_read_event when attested_kind is not "human" (null included) and the type is not a read event type; flags in that order. Every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).',
     vault_keys: { '1': b64(vaultKeys[1]!), '2': b64(vaultKeys[2]!) },
     audit_keys: { '1': b64(deriveAuditKey(vaultKeys[1]!, VAULT_SHARED, 1)), '2': b64(deriveAuditKey(vaultKeys[2]!, VAULT_SHARED, 2)) },
     vault_id: VAULT_SHARED,
@@ -239,6 +252,7 @@ export function auditVectors(): Record<string, unknown> {
     events: {
       valid: [
         ...Object.entries(typed).map(([type, event]) => okEvent(type, event)),
+        okEvent('secret_read_by_machine', machineRead),
         okEvent('sealed_applied_without_item', without(typed['sealed_applied']!, 'item_id')),
         okEvent('member_remove_without_devices', { ...typed['member_remove']!, subject_device_ids: [] }),
         okEvent('mcp_call_relay_error_outcome', { ...typed['mcp_call']!, tool: 'request_input', outcome: 'pending_approval' }),
@@ -258,6 +272,8 @@ export function auditVectors(): Record<string, unknown> {
         badEvent('subject_on_item_event', 'bad_request', { ...typed['item_delete']!, subject_device_id: bobLaptop.record.device_id }),
         badEvent('empty_subject_list_on_device_add', 'bad_request', { ...typed['device_add']!, subject_device_ids: [] }),
         badEvent('item_put_missing_revision', 'bad_request', without(typed['item_put']!, 'revision')),
+        badEvent('secret_read_missing_revision', 'bad_request', without(typed['secret_read']!, 'revision')),
+        badEvent('secret_read_with_subject', 'bad_request', { ...typed['secret_read']!, subject_device_id: bobLaptop.record.device_id }),
         badEvent('item_delete_missing_item_id', 'bad_request', without(typed['item_delete']!, 'item_id')),
         badEvent('revision_zero', 'bad_request', { ...typed['conflict_settled']!, revision: 0 }),
         badEvent('revision_fractional', 'bad_request', { ...typed['item_put']!, revision: 1.5 }),
@@ -295,6 +311,20 @@ export function auditVectors(): Record<string, unknown> {
         badEvent('tool_on_sealed_applied', 'bad_request', { ...typed['sealed_applied']!, tool: 'run' }),
       ],
     },
+    attestation: [
+      attest('human_writer_matches', typed['item_put']!, dev, 'human'),
+      attest('human_read_matches', typed['secret_read']!, dev, 'human'),
+      attest('machine_read_matches', machineRead, machineId, 'machine'),
+      attest('machine_read_claims_human_device', typed['secret_read']!, machineId, 'machine'),
+      attest('machine_write_event', { ...typed['item_put']!, device_id: machineId }, machineId, 'machine'),
+      attest('machine_write_claims_human_device', typed['item_put']!, machineId, 'machine'),
+      attest('machine_unknown_type', { v: 1, type: 'rotation_started', item_id: id('item/B'), device_id: machineId, ts: BASE_TS }, machineId, 'machine'),
+      attest('human_claims_other_device', { ...typed['item_put']!, device_id: bobLaptop.record.device_id }, dev, 'human'),
+      attest('attested_device_not_in_membership', machineRead, machineId, null),
+      attest('attested_device_not_in_membership_write', { ...typed['item_put']!, device_id: machineId }, machineId, null),
+      attest('unattested_entry', { ...typed['item_put']!, device_id: machineId }, null, null),
+      attest('empty_attested_device_id', machineRead, '', null),
+    ],
     invalid_checkpoints: [
       negative('bad_signature', 'invalid_signature', { checkpoint: { ...cp, sig: flipByte(cp.sig, 2) } }, () => verifyAuditCheckpoint({ ...cp, sig: flipByte(cp.sig, 2) }, state)),
       negative('tampered_seq', 'invalid_signature', { checkpoint: { ...cp, seq: 2 } }, () => verifyAuditCheckpoint({ ...cp, seq: 2 }, state)),

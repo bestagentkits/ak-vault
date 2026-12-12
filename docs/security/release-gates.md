@@ -107,8 +107,11 @@ page and docs, and its own CI run is linked from its pull request.
       [data classification](./data-classification.md#handling-rules). The owner
       confirmed the complement, Workers Tail access on production restricted, on
       2026-10-16 ([record on #8](https://github.com/bestagentkits/ak-vault/issues/8#issuecomment-6212137235)); agents did not inspect the account, so it
-      rests on the owner's statement. #61 stays open as later hardening (rename the
-      headers).
+      rests on the owner's statement. Later hardening
+      ([#61](https://github.com/bestagentkits/ak-vault/issues/61)) renamed the headers
+      to `AKV-Auth-Proof` and `AKV-Webhook-Auth-Signature`, which tail redacts; the
+      waiver still covers clients that send the earlier names while the Worker accepts
+      them.
 - [x] Revocation: a revoked session or device is refused on its next request even
       with an unexpired token (a short-lived token, at most 120 s, at its `exp`:
       owner decision on [#63](https://github.com/bestagentkits/ak-vault/issues/63));
@@ -297,6 +300,44 @@ tool flows, the sync-token and MCP-token audience checks, the revoked-client ste
 scenarios 16 to 21. These wait on ak-web's OAuth configuration and a signed-in staging
 test account. Details are in the
 [red-team evidence](./red-team-evidence.md#remote-access-staging-run-2026-10-20).
+
+## Recovery kit email backup gates (proposed)
+
+**Proposed, pending the owner's decision.** An agent drafted this section on 2026-12-12
+for [#209](https://github.com/bestagentkits/ak-vault/issues/209); the owner has not
+accepted it, so it is not yet a gate, and nothing below is ticked or waived. The owner
+decides whether it gates sync GA, only the email backup option, or neither. The
+feature ([ADR 0005](../adr/0005-client-encrypted-recovery-kit-email-backup.md), accepted
+2026-11-01) is not available: the CLI half
+([agentkit#2921](https://github.com/bestagentkits/agentkit/issues/2921)) and mail delivery
+([ak-web#742](https://github.com/bestagentkits/ak-web/issues/742)) are open. Proposed items,
+each counted only with evidence linked at the exact commit:
+
+- [ ] Go and TypeScript reproduce `kit-backup.json` including every negative case of
+      [ADR 0005 Verification](../adr/0005-client-encrypted-recovery-kit-email-backup.md#verification)
+      ([spec §3.12](../protocol/v1/spec.md#312-recovery-kit-backup-client-encrypted-email-backup)).
+- [ ] No Worker route, log or store receives a kit backup file, backup passphrase or
+      plaintext kit (the [REVIEW.md](../../REVIEW.md#hard-rejection-criteria) row); recovery
+      after decrypting a backup uses only the existing recovery routes. Proposed evidence:
+      a Worker test that keeps this true at the commit, not a one-off search of
+      `worker/src`; for example a case in the
+      [disclosure scan](../../worker/test/disclosure-scan.test.ts) that sends synthetic
+      kit backup and passphrase canaries to the routes and finds neither in any table,
+      log line or response, together with a check that no route accepts a kit backup.
+- [ ] Client (agentkit#2921): the option is off by default; the passphrase is read only
+      from the user (never an argument, environment variable, log or agent transcript);
+      the generated 160-bit passphrase is the default and a chosen one has at least 12
+      code points; the opened kit is checked against the account, vault and recovery
+      signing key before use; sync-off makes no request.
+- [ ] Delivery (ak-web#742): verified recipient after a fresh email-OTP step-up, structure
+      validation only, rate limits and idempotency, nothing kept after the attempt, and
+      status reported no further than "accepted by the mail provider".
+- [ ] Disclosure: seeded synthetic recovery keys, kits and passphrases are absent from the
+      mail payload, ak-web and agentkit logs, traces and errors (threat model
+      [K3](./threat-model.md)).
+- [ ] The [residual risks](../adr/0005-client-encrypted-recovery-kit-email-backup.md#residual-risks-state-them-wherever-the-feature-is-described)
+      are stated in the CLI and account UX where the option is offered.
+- [ ] Staged rollout: staging first; production only by the owner's decision.
 
 ## Staging soak
 

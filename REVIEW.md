@@ -23,7 +23,8 @@ contract in the [spec](./docs/protocol/v1/spec.md); attacks and their tests in t
   key, no clawback, withheld updates, plaintext released to `run`.
 - **Fail closed.** Unknown, malformed, unverifiable or unavailable means refuse.
 - **Least privilege.** Separate vaults for separate trust; reader and machine
-  identities cannot write; scope never crosses vaults.
+  identities cannot write (a machine may only append its own audit entries, spec §7);
+  scope never crosses vaults.
 - **Opt-in.** Nothing turns sync on implicitly.
 - **No claims without proof.** Every guarantee in docs has a vector or a test.
 - **Boring, audited crypto.** Spec-listed primitives from audited libraries only.
@@ -40,6 +41,7 @@ contract in the [spec](./docs/protocol/v1/spec.md); attacks and their tests in t
 | Synced policy, profile or metadata can create or widen a grant | Policy is a maximum intersected with local grants |
 | Any server-side decryption, server-held vault key, or web decryption | Client-side crypto only. The one web exception ([ADR 0002](./docs/adr/0002-browser-device-relay-and-remote-mcp.md)): the dashboard at `/app` decrypts as an enrolled akv1 device with its own keys, from static assets under a strict CSP (`script-src 'self'`, SRI, no third-party code), with `browser` session-kind restrictions |
 | Server can add a device, member or recipient | Owner-signed membership events only |
+| A Worker route, log or store that receives a kit backup file, backup passphrase or plaintext kit | The backup file is a client-side format ([ADR 0005](./docs/adr/0005-client-encrypted-recovery-kit-email-backup.md) D1, [spec §3.12](./docs/protocol/v1/spec.md#312-recovery-kit-backup-client-encrypted-email-backup)): encrypt on the trusted device and deliver through the mail path outside the Worker; recovery uses the existing recovery routes only |
 | Unknown version/algorithm accepted or silently downgraded | Closed sets; new identifier means new protocol version |
 | Wire change without regenerated vectors and green Go **and** TS | Follow the spec-change procedure in AGENTS.md |
 | A tombstone can be removed or bypassed | Keep tombstones for the vault's life |
