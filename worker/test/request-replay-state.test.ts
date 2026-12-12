@@ -5,7 +5,7 @@
  */
 import { randomId } from '@ak-vault/protocol';
 import { env } from 'cloudflare:workers';
-import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { replayStateFor } from '../src/vault/request-replay-state.js';
 import type { VaultDurableObject } from '../src/vault/vault-durable-object.js';
@@ -19,9 +19,7 @@ afterEach(() => {
 });
 
 async function restart(vaultId: string): Promise<void> {
-  await stubOf(vaultId)
-    .operatorRestart()
-    .catch(() => undefined);
+  await evictDurableObject(stubOf(vaultId));
 }
 
 /** Count rows written through the vault object's SQL handle while `run` executes. */
