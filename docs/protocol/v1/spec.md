@@ -1777,8 +1777,10 @@ devices that honor it, not what a vault member can decrypt (§3).
    conflict`, which the sender MUST treat as delivered. Any `5xx` is retried.
    The signature header is named for log redaction like the proof (item 2); during a
    transition the server also accepts the earlier name `AKV-Webhook-Signature` with the
-   same precedence, and both present with different values is `400 bad_request`.
-   `AKV-Webhook-Timestamp` keeps its name.
+   same precedence, and both present with different values is `400 bad_request`. That
+   check runs before the timestamp and signature checks, so such a request gets `400`
+   rather than `401` whether or not its signature is valid; the answer names the
+   headers, never a value. `AKV-Webhook-Timestamp` keeps its name.
 4. Authorization = token scope ∩ vault membership: `sub` must be a current member
    account and `did` a current device of that account. `reader` role and `machine`
    devices are read-only: they cannot write items, membership, wraps, checkpoints,

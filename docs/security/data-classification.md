@@ -161,7 +161,8 @@ vault. IndexedDB is readable by script running in the page, which is why the
   webhook signatures sent under the earlier header names (`AKV-Proof`,
   `AKV-Webhook-Signature`) are visible in the live tail to account operators with
   Workers Tail permission, until those clients move to the new names and the Worker
-  stops accepting the old ones. This is accepted as
+  stops accepting the old ones
+  ([#267](https://github.com/bestagentkits/ak-vault/issues/267)). This is accepted as
   account-operator access because each proof is single-use (`jti`) and bound to the
   token hash, method, URL and body within a ±60 s window, and each webhook signature
   covers one timestamped body with a single-use `event_id`
