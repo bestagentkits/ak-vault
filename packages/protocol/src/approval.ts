@@ -116,16 +116,22 @@ export interface ApprovalDecisionWire {
   sig: string;
 }
 
+/** Displayed subject text (spec §3.13): well formed, and no code point the §5.1 text rules forbid. */
+function displayedText(value: unknown, what: string, max: number): string {
+  const text = asWellFormed(asString(value, what, max, 1), what);
+  if (hasForbiddenTextChar(text)) fail('bad_request', `${what} contains a forbidden character`);
+  return text;
+}
+
 function optionalText(obj: Record<string, unknown>, key: string, max: number, what: string): string | undefined {
   if (obj[key] === undefined) return undefined;
-  return asWellFormed(asString(obj[key], `${what}.${key}`, max, 1), `${what}.${key}`);
+  return displayedText(obj[key], `${what}.${key}`, max);
 }
 
 function parseExecScope(value: unknown, what: string): ApprovalExecScope {
   const obj = asObject(value, what);
   exactKeys(obj, ['path', 'hash', 'env'], what);
-  const path = asWellFormed(asString(obj['path'], `${what}.path`, MAX_APPROVAL_EXEC_PATH, 1), `${what}.path`);
-  if (hasForbiddenTextChar(path)) fail('bad_request', `${what}.path contains a forbidden character`);
+  const path = displayedText(obj['path'], `${what}.path`, MAX_APPROVAL_EXEC_PATH);
   if (!EXEC_ABSOLUTE_PATH.test(path)) fail('bad_request', `${what}.path must be absolute`);
   const hash = asPrintableAscii(obj['hash'], `${what}.hash`, 71, 71);
   if (!FINGERPRINT.test(hash)) fail('bad_request', `${what}.hash must be sha256:<64 hex>`);
@@ -141,7 +147,7 @@ export function parseApprovalSubject(value: unknown, what = 'approval subject'):
   const fingerprint = asPrintableAscii(obj['fingerprint'], `${what}.fingerprint`, 71, 71);
   if (!FINGERPRINT.test(fingerprint)) fail('bad_request', `${what}.fingerprint must be sha256:<64 hex>`);
   const out: ApprovalSubject = {
-    secret: asWellFormed(asString(obj['secret'], `${what}.secret`, MAX_ITEM_NAME, 1), `${what}.secret`),
+    secret: displayedText(obj['secret'], `${what}.secret`, MAX_ITEM_NAME),
     agent: asPrintableAscii(obj['agent'], `${what}.agent`, MAX_APPROVAL_AGENT, 1),
     fingerprint,
     max_ttl_s: asInt(obj['max_ttl_s'], `${what}.max_ttl_s`, APPROVAL_MIN_TTL_S, APPROVAL_MAX_TTL_S),

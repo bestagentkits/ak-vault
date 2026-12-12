@@ -79,6 +79,21 @@ export function approvalVectors(): Record<string, unknown> {
     ];
   }
 
+  function textInvalid() {
+    const base: Record<string, string> = { agent: 'a', fingerprint: FP, secret: 'A' };
+    const chars: [string, string][] = [['bidi', '\u202e'], ['c1', '\u0085'], ['zero_width', '\u200b']];
+    const out = [];
+    for (const field of ['secret', 'project', 'purpose', 'reason']) {
+      for (const [kind, ch] of chars) {
+        const label = `${field}_${kind}`;
+        const subject = { ...base, max_ttl_s: 60, [field]: `x${ch}y` };
+        out.push(bad(label, 'bad_request', rawRequest(header, pt(cjson(subject)), label)));
+      }
+    }
+    out.push(bad('reason_newline', 'bad_request', rawRequest(header, pt(cjson({ ...base, max_ttl_s: 60, reason: 'line one\nline two' })), 'reason_newline')));
+    return out;
+  }
+
   return {
     version: 1,
     description:
@@ -86,7 +101,7 @@ export function approvalVectors(): Record<string, unknown> {
       'key = HKDF-SHA256(ikm=VK[e], salt=b64decode(request_id), info=utf8("akv1/approval-request"), L=32) with VK[e] from seal-key.json seal_keys[].vk; aad = cjson({"ctx":"akv1/approval-request","vault_id","request_id","key_epoch","requester","ts","expires_at"}); ct = XChaCha20-Poly1305(key, n, cjson(subject), aad); sig = Ed25519 under context "akv1/approval-request" over the wire minus sig. ' +
       'digest = b64(SHA-256(cjson(request wire, sig included))). decision sig = Ed25519 under "akv1/approval-decision" over the decision minus sig. ' +
       'cases: sealApprovalRequest with the given nonce wire.n and request_id MUST reproduce wire byte for byte (Ed25519 is deterministic), openApprovalRequest MUST yield subject, and approvalRequestDigest MUST equal digest. ' +
-      'openApprovalRequest order: parse (v or alg unknown: unsupported_version; exact keys, IDs, n 24 B, ct 16..16400 B, sig 64 B, expires_at > ts: bad_request); vault_id other than expected (bad_request); signature under the requester sign_pub (invalid_signature); AEAD (decrypt_failed); subject not canonical, unknown or missing keys, fingerprint not sha256:<64 hex>, max_ttl_s outside 60..2592000, empty optional text, exec not an object with exactly path (1..4096, absolute: "/", a drive letter then ":" and a backslash or "/", or two backslashes; no code point the profile text rules forbid: U+0000..U+001F, U+007F..U+009F, U+061C, U+200B, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069, U+2028, U+2029, U+FEFF), hash (sha256:<64 hex>) and env (^[A-Za-z_][A-Za-z0-9_]*$, 1..128) (bad_request). ' +
+      'openApprovalRequest order: parse (v or alg unknown: unsupported_version; exact keys, IDs, n 24 B, ct 16..16400 B, sig 64 B, expires_at > ts: bad_request); vault_id other than expected (bad_request); signature under the requester sign_pub (invalid_signature); AEAD (decrypt_failed); subject not canonical, unknown or missing keys, fingerprint not sha256:<64 hex>, max_ttl_s outside 60..2592000, empty optional text, secret, project, purpose or reason holding a code point the profile text rules forbid (the set listed for exec.path below), exec not an object with exactly path (1..4096, absolute: "/", a drive letter then ":" and a backslash or "/", or two backslashes; no code point the profile text rules forbid: U+0000..U+001F, U+007F..U+009F, U+061C, U+200B, U+200E, U+200F, U+202A..U+202E, U+2066..U+2069, U+2028, U+2029, U+FEFF), hash (sha256:<64 hex>) and env (^[A-Za-z_][A-Za-z0-9_]*$, 1..128) (bad_request). ' +
       'decisions: signApprovalDecision on the wire of the case named request_case by approver alice-laptop at ts MUST reproduce decision byte for byte and verifyApprovalDecision(decision, that wire, {approver sign_pub, max_ttl_s 86400}) MUST accept it. ' +
       'verifyApprovalDecision order: parse (unsupported_version / bad_request; ttl_s present exactly for allow_ttl, 60..2592000); request_id, vault_id, requester or request_digest other than the request (bad_request); ts outside [request.ts, request.expires_at) (bad_request); ttl_s above max_ttl_s (bad_request); signature (invalid_signature). ' +
       'invalid: openApprovalRequest MUST fail with expect_error. decision_invalid: verifyApprovalDecision MUST fail with expect_error.',
@@ -96,6 +111,7 @@ export function approvalVectors(): Record<string, unknown> {
       ok('minimal', { secret: 'Grüße API', agent: 'codex', fingerprint: FP, max_ttl_s: 60 }),
       ok('epoch1', { secret: 'A', agent: 'gemini', fingerprint: FP, max_ttl_s: 2_592_000 }, 1),
       execCase,
+      ok('text_joiners', { secret: 'A', agent: 'codex', fingerprint: FP, purpose: 'می\u200cخواهم', reason: 'family \u{1F468}\u200d\u{1F469}\u200d\u{1F467}', max_ttl_s: 60 }),
       ok('exec_windows', { secret: 'A', agent: 'codex', fingerprint: FP, max_ttl_s: 60, exec: { path: 'C:\\Tools\\deploy.exe', hash: PROG, env: 'Api_Key' } }),
     ],
     decisions: [decide('deny', 'deny'), decide('allow_once', 'allow_once'), allowTtl, decide('allow_once_exec', 'allow_once', undefined, execCase)],
@@ -118,6 +134,7 @@ export function approvalVectors(): Record<string, unknown> {
       bad('ttl_too_long', 'bad_request', rawRequest(header, pt(`{"agent":"a","fingerprint":"${FP}","max_ttl_s":2592001,"secret":"A"}`), 'ttl_too_long')),
       bad('empty_reason', 'bad_request', rawRequest(header, pt(`{"agent":"a","fingerprint":"${FP}","max_ttl_s":60,"reason":"","secret":"A"}`), 'empty_reason')),
       ...execInvalid(),
+      ...textInvalid(),
       bad('non_canonical_subject', 'bad_request', rawRequest(header, pt(`{"secret":"A","agent":"a","fingerprint":"${FP}","max_ttl_s":60}`), 'non_canonical_subject')),
     ],
     decision_invalid: [
