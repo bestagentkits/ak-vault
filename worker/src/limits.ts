@@ -8,9 +8,11 @@ export const LIMITS = {
   /** Max request body bytes for any API request. */
   request_body_max_bytes: 256 * 1024,
   /**
-   * Max vaults one account may create (counted at genesis, by `owner_account`; spec
-   * §10). Never checked on a rekey, a recovery enrollment or any other op. Vaults
-   * created before the cap shipped are not counted.
+   * Default max vaults one account may create (counted at genesis, by `owner_account`;
+   * spec §10). A deployment sets its own with `VAULT_VAULTS_PER_ACCOUNT`
+   * (`vaultsPerAccount` in env.ts); `/v1/meta` publishes the value in force. Never
+   * checked on a rekey, a recovery enrollment or any other op. Vaults created before
+   * the cap shipped are not counted.
    */
   vaults_per_account: 3,
   /** Max distinct items (live or tombstoned) per vault. */

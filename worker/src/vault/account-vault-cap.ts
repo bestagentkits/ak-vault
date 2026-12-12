@@ -9,11 +9,16 @@
  * The registry starts empty when the cap ships: the Worker cannot list Durable
  * Objects, so vaults created before it are not counted, and an account that already
  * owns more keeps all of them. There is no vault deletion route, so a slot is held
- * for the vault's life.
+ * for the vault's life. The cap is the deployment's `VAULT_VAULTS_PER_ACCOUNT`
+ * (default `LIMITS.vaults_per_account`); lowering it never removes a vault, it only
+ * refuses new ones while the account holds as many or more.
+ *
+ * The vault object runs reserve, store and release of one genesis serialized with any
+ * other genesis of the same vault ID (`VaultDurableObject.commitGenesis`), so a failed
+ * genesis never releases the slot of a concurrent one that then stores the vault.
  */
-import type { Env } from '../env.js';
+import { vaultsPerAccount, type Env } from '../env.js';
 import { ApiError } from '../http/errors.js';
-import { LIMITS } from '../limits.js';
 import { relayStub } from '../relay/relay-rpc.js';
 
 export const OWNED_VAULTS_SCHEMA = 'CREATE TABLE IF NOT EXISTS owned_vaults (vault_id TEXT PRIMARY KEY, created_at INTEGER NOT NULL)';
@@ -36,10 +41,10 @@ export function reserveOwnedVault(sql: SqlStorage, vaultId: string, cap: number,
  * `403 quota_exceeded`; an account object that cannot answer refuses the genesis
  * (`503`, fail closed), so the cap is never skipped.
  */
-export async function reserveGenesisSlot(env: Pick<Env, 'RELAY'>, account: string, vaultId: string): Promise<void> {
+export async function reserveGenesisSlot(env: Pick<Env, 'RELAY' | 'VAULT_VAULTS_PER_ACCOUNT'>, account: string, vaultId: string): Promise<void> {
   let admitted: boolean;
   try {
-    admitted = await relayStub(env, account).reserveVault(vaultId, LIMITS.vaults_per_account);
+    admitted = await relayStub(env, account).reserveVault(vaultId, vaultsPerAccount(env));
   } catch {
     throw new ApiError('internal', { status: 503, message: 'vault registry unavailable', headers: { 'Retry-After': '5' } });
   }

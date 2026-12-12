@@ -1,4 +1,5 @@
 /** Worker bindings. Names and values are owned by `wrangler.jsonc`. */
+import { LIMITS } from './limits.js';
 import type { AccountRelay } from './relay/account-relay-durable-object.js';
 import type { RevocationRegistry } from './revocation/revocation-registry.js';
 import type { VaultDurableObject } from './vault/vault-durable-object.js';
@@ -34,6 +35,13 @@ export interface Env {
    * other value, or none, refuses (fail closed).
    */
   VAULT_REFUSE_LEGACY_ROLE_SET?: string;
+  /**
+   * Per-account vault cap (spec §10 `vaults_per_account`): a positive decimal integer
+   * without sign or leading zero. Unset, or any other value, means the default
+   * `LIMITS.vaults_per_account` (see `vaultsPerAccount`). Staging smoke accounts and
+   * self-hosters raise it here; `/v1/meta` publishes the effective value.
+   */
+  VAULT_VAULTS_PER_ACCOUNT?: string;
   VAULT_ISSUER: string;
   VAULT_AUDIENCE: string;
   /** JWKS endpoint; used when `VAULT_JWKS_JSON` is unset. */
@@ -69,6 +77,20 @@ export function leasesEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VA
 /** Whether a new unfenced `role_set` is refused (fail closed: anything but exactly "false" refuses). */
 export function refuseLegacyRoleSet(env: Pick<Env, 'VAULT_REFUSE_LEGACY_ROLE_SET'>): boolean {
   return env.VAULT_REFUSE_LEGACY_ROLE_SET !== 'false';
+}
+
+/**
+ * The effective per-account vault cap (spec §10). `VAULT_VAULTS_PER_ACCOUNT` when it
+ * is a positive decimal integer (no sign, no leading zero, at most
+ * `Number.MAX_SAFE_INTEGER`); otherwise the default. A malformed value falls back to
+ * the default rather than refusing every genesis: the default is the bound the spec
+ * publishes, so a typo can never lift the cap, and `/v1/meta` shows the value in force.
+ */
+export function vaultsPerAccount(env: Pick<Env, 'VAULT_VAULTS_PER_ACCOUNT'>): number {
+  const raw = env.VAULT_VAULTS_PER_ACCOUNT;
+  if (typeof raw !== 'string' || !/^[1-9][0-9]*$/.test(raw)) return LIMITS.vaults_per_account;
+  const n = Number(raw);
+  return Number.isSafeInteger(n) ? n : LIMITS.vaults_per_account;
 }
 
 /** The remote MCP resource, `<origin>/mcp` (spec §9.8). */
