@@ -8,7 +8,7 @@
 import { b64encode, type DeviceKx, type DeviceSigner } from '@ak-vault/protocol';
 import { AppError, appErrorCode, type AppErrorCode } from './app-error.js';
 import { loadAppConfig, type AppConfig } from './config.js';
-import { isWitnessedOlder, mergeWitnessed, type DeviceStore, type JoinForm, type StoredDevice, type WitnessedState } from './keys/device-store.js';
+import { isWitnessedOlder, mergeWitnessed, type AcceptResult, type DeviceStore, type Enrollment, type JoinForm, type StoredDevice, type WitnessedState } from './keys/device-store.js';
 import { deviceIdOf, deviceKx, deviceSigner, generateDeviceKeys } from './keys/webcrypto-device-keys.js';
 import {
   beginSignIn,
@@ -22,7 +22,7 @@ import {
   type PendingStore,
 } from './oauth/pkce-client.js';
 import { createAkvClient, isVaultApiError, type AkvClient } from './sync/akv-client.js';
-import { acceptOffer, DEFAULT_DEVICE_LABEL, DEFAULT_JOIN_FORM, enrollmentStopped, joinCodeFor, newJoinNonce, revealCodeFor, sanitizeLabel } from './sync/enroll.js';
+import { acceptOffer, DEFAULT_DEVICE_LABEL, DEFAULT_JOIN_FORM, enrollmentStopped, joinCodeFor, MAX_ENROLL_ATTEMPTS, newJoinNonce, revealCodeFor, sanitizeLabel } from './sync/enroll.js';
 import { buildItemHistory, type ItemHistory } from './sync/history.js';
 import { buildMembershipView, roleCanWrite, type MembershipView } from './sync/membership-view.js';
 import { openRecord, pullVault, type ItemView, type VaultSnapshot } from './sync/vault-sync.js';
@@ -346,7 +346,8 @@ export class AppController {
   private async openDevice(): Promise<void> {
     const session = this.session!;
     try {
-      const device = (await this.deps.devices.get(session.claims.sub)) ?? (await this.createDevice(session.claims.sub));
+      // A device stored before committed codes that never accepted an offer moves to akj2 with a fresh nonce.
+      const device = (await this.deps.devices.upgrade(session.claims.sub, newJoinNonce())) ?? (await this.createDevice(session.claims.sub));
       this.device = device;
       this.signer = deviceSigner(device.keys, this.deps.subtle);
       this.kx = deviceKx(device.keys, this.deps.subtle);
@@ -449,16 +450,29 @@ export class AppController {
       await this.route();
       return;
     }
+    let enrollment: Enrollment;
     try {
-      const enrollment = acceptOffer(code, stored, this.config.origin);
-      const next: StoredDevice = { ...stored, enrollment, attempts: stored.attempts + 1 };
-      await this.deps.devices.put(next);
-      this.device = next;
+      enrollment = acceptOffer(code, stored, this.config.origin);
     } catch (err) {
       this.showJoin(device, { kind: 'error', code: appErrorCode(err, 'enroll_code_invalid') });
       return;
     }
-    await this.route();
+    // Accepting and counting is one compare-and-set: a tab that accepted in between wins, and its count stands.
+    let accepted: AcceptResult;
+    try {
+      accepted = await this.deps.devices.accept(stored, enrollment, MAX_ENROLL_ATTEMPTS);
+    } catch (err) {
+      this.showJoin(device, { kind: 'error', code: appErrorCode(err, 'server') });
+      return;
+    }
+    const latest = accepted.device;
+    if (!latest || !this.sameDevice(latest)) {
+      await this.route({ kind: 'error', code: 'enroll_wrong_device' });
+      return;
+    }
+    this.device = latest;
+    const sameJoin = latest.nonceJ === stored.nonceJ && latest.joinForm === stored.joinForm;
+    await this.route(accepted.outcome === 'saved' || sameJoin ? null : { kind: 'error', code: 'enroll_wrong_device' });
   }
 
   /**
@@ -469,7 +483,9 @@ export class AppController {
   async restartEnrollment(form?: JoinForm): Promise<void> {
     const device = await this.latestUnconfirmed();
     if (!device) return;
-    const next: StoredDevice = { ...device, joinForm: form ?? device.joinForm, nonceJ: newJoinNonce(), enrollment: null };
+    // While stopped the form stays as it is; resuming returns to the default form.
+    const joinForm = enrollmentStopped(device) ? device.joinForm : (form ?? device.joinForm);
+    const next: StoredDevice = { ...device, joinForm, nonceJ: newJoinNonce(), enrollment: null };
     await this.deps.devices.put(next);
     this.device = next;
     await this.route();
@@ -493,17 +509,21 @@ export class AppController {
     return { ...device, attempts };
   }
 
-  /** Switch the join between the committed codes and the older-CLI fallback. */
+  /** Switch the join between the committed codes and the older-CLI fallback; nothing while enrollment is stopped. */
   async useJoinForm(form: JoinForm): Promise<void> {
-    if (this.device?.enrollment || this.device?.joinForm === form) return;
+    const device = this.device;
+    if (!device || device.enrollment || device.joinForm === form || enrollmentStopped(device)) return;
     await this.restartEnrollment(form);
   }
 
-  /** The person's deliberate resume after the attempt limit: clear the count and start a new join. */
+  /**
+   * The person's deliberate resume after the attempt limit: clear the count and
+   * start a new join in the default form (the fallback stays one deliberate click away).
+   */
   async resumeEnrollment(): Promise<void> {
     const device = await this.latestUnconfirmed();
     if (!device || !enrollmentStopped(device)) return;
-    const next: StoredDevice = { ...device, attempts: 0, nonceJ: newJoinNonce(), enrollment: null };
+    const next: StoredDevice = { ...device, joinForm: DEFAULT_JOIN_FORM, attempts: 0, nonceJ: newJoinNonce(), enrollment: null };
     await this.deps.devices.put(next);
     this.device = next;
     await this.route();

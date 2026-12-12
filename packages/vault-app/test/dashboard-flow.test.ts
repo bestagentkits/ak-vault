@@ -294,13 +294,89 @@ describe('enrollment', () => {
     }
     expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null, notice: { kind: 'error', code: 'enroll_attempts_exhausted' } });
     expect(allByTestId(page.root, 'join-code')).toEqual([]);
+    // Switching form while stopped changes nothing: no new form, no new nonce.
+    const stopped = structuredClone(b.devices.entries.get(ACCOUNT)!);
     await page.controller.useJoinForm('akj1');
     expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null });
+    expect(b.devices.entries.get(ACCOUNT)!).toMatchObject({ joinForm: 'akj2', nonceJ: stopped.nonceJ });
     page = await b.signIn();
     expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null, notice: { code: 'enroll_attempts_exhausted' } });
     byTestId(page.root, 'resume-enroll').click();
-    await settle(() => expect(byTestId(page.root, 'join-code').textContent!.startsWith('akj1-')).toBe(true));
-    expect(b.devices.entries.get(ACCOUNT)!.attempts).toBe(0);
+    await settle(() => expect(byTestId(page.root, 'join-code').textContent!.startsWith('akj2-')).toBe(true));
+    expect(b.devices.entries.get(ACCOUNT)!).toMatchObject({ joinForm: 'akj2', attempts: 0 });
+    expect(b.devices.entries.get(ACCOUNT)!.nonceJ).not.toBe(stopped.nonceJ);
+  });
+
+  it('resumes in the committed form even when the attempts were made with the fallback', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const page = await b.signIn();
+    await page.controller.useJoinForm('akj1');
+    for (let i = 1; i <= 3; i++) {
+      await page.controller.submitOffer(world.offerFor(byTestId(page.root, 'join-code').textContent!).code);
+      expect(b.devices.entries.get(ACCOUNT)!).toMatchObject({ joinForm: 'akj1', attempts: i });
+      await page.controller.restartEnrollment();
+    }
+    expect(page.controller.current()).toMatchObject({ kind: 'join', joinCode: null, notice: { code: 'enroll_attempts_exhausted' } });
+    await page.controller.resumeEnrollment();
+    expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj2' });
+    expect(byTestId(page.root, 'join-code').textContent!.startsWith('akj2-')).toBe(true);
+  });
+
+  it('counts one attempt when two tabs paste an offer for the same join at once', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    const tab2 = new Browser(world, { devices: b.devices });
+    const page = await b.signIn();
+    const other = await tab2.signIn();
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    const first = world.offer2For(joinCode).code;
+    const second = world.offer2For(joinCode).code;
+    await Promise.all([page.controller.submitOffer(first), other.controller.submitOffer(second)]);
+    const stored = b.devices.entries.get(ACCOUNT)!;
+    expect(stored.attempts).toBe(1);
+    // Both tabs show the one offer the store kept.
+    expect(page.controller.current()).toMatchObject({ kind: 'approve', sas: stored.enrollment!.sas });
+    expect(other.controller.current()).toMatchObject({ kind: 'approve', sas: stored.enrollment!.sas });
+  });
+
+  it('moves a never-enrolled device stored before committed codes to akj2 with a fresh nonce, once', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    await b.signIn();
+    const { joinForm: _form, attempts: _attempts, ...legacy } = b.devices.entries.get(ACCOUNT)!;
+    b.devices.entries.set(ACCOUNT, legacy as StoredDevice);
+    const page = await b.signIn();
+    expect(page.controller.current()).toMatchObject({ kind: 'join', form: 'akj2' });
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    expect(joinCode.startsWith('akj2-')).toBe(true);
+    const upgraded = b.devices.entries.get(ACCOUNT)!;
+    expect(upgraded).toMatchObject({ joinForm: 'akj2', attempts: 0, enrollment: null });
+    expect(upgraded.nonceJ).not.toBe(legacy.nonceJ);
+    expect(deviceIdOf(upgraded.keys)).toBe(deviceIdOf(legacy.keys));
+    expect(parseJoin2Code(joinCode).nonce_j_commit).toBe(nonceJCommit(upgraded.nonceJ));
+    // A second load keeps the nonce the first one stored.
+    const again = await b.signIn();
+    expect(byTestId(again.root, 'join-code').textContent).toBe(joinCode);
+  });
+
+  it('keeps a pending akj1 offer stored before committed codes in akj1, counted as one attempt', async () => {
+    const world = new FakeWorld();
+    const b = new Browser(world);
+    let page = await b.signIn();
+    await page.controller.useJoinForm('akj1');
+    const joinCode = byTestId(page.root, 'join-code').textContent!;
+    const offer = world.offerFor(joinCode);
+    await page.controller.submitOffer(offer.code);
+    const { joinForm: _form, attempts: _attempts, ...legacy } = b.devices.entries.get(ACCOUNT)!;
+    b.devices.entries.set(ACCOUNT, legacy as StoredDevice);
+    page = await b.signIn();
+    expect(page.controller.current()).toMatchObject({ kind: 'approve', form: 'akj1', reveal: null });
+    expect(b.devices.entries.get(ACCOUNT)!.nonceJ).toBe(legacy.nonceJ);
+    expect(await b.devices.get(ACCOUNT)).toMatchObject({ joinForm: 'akj1', attempts: 1 });
+    world.approve(joinCode, offer.nonceI);
+    await page.controller.checkApproval();
+    expect(page.controller.current().kind).toBe('vault');
   });
 
   it('never lowers the attempt count from a tab that started before the attempts', async () => {

@@ -80,6 +80,41 @@ export function decideAdvance(stored: StoredDevice | null, next: StoredDevice): 
   return { outcome: 'saved', write: { ...stored, enrollment: { ...enrollment, witnessed: merged } }, position: merged };
 }
 
+/** Result of {@link DeviceStore.accept}; `stored` is what the store held when it decided. */
+export interface AcceptResult {
+  /** `saved`: the enrollment and the raised count were written. `stale`: the stored join is another one, already has an offer, or is stopped; nothing written. */
+  outcome: 'saved' | 'stale';
+  stored: StoredDevice | null;
+  /** The entry the store holds after the call. */
+  device: StoredDevice | null;
+}
+
+/**
+ * Decide, from the stored entry alone, whether `expected`'s join accepts
+ * `enrollment`. Pure so the memory and IndexedDB stores share one rule. Only the
+ * same device, join nonce and form with no offer yet and fewer than `limit`
+ * attempts accepts; the count is raised from the stored value, so an attempt
+ * another tab counted is never lost.
+ */
+export function decideAccept(stored: StoredDevice | null, expected: StoredDevice, enrollment: Enrollment, limit: number): { outcome: AcceptResult['outcome']; write: StoredDevice | null } {
+  if (!stored || deviceIdOf(stored.keys) !== deviceIdOf(expected.keys) || stored.nonceJ !== expected.nonceJ || stored.joinForm !== expected.joinForm || stored.enrollment !== null || stored.attempts >= limit) {
+    return { outcome: 'stale', write: null };
+  }
+  return { outcome: 'saved', write: { ...stored, enrollment, attempts: stored.attempts + 1 } };
+}
+
+/**
+ * The write that moves an entry stored before committed codes, with no offer
+ * accepted yet, to the committed form with `freshNonce` (same keys); null when
+ * the entry needs no move. Its old nonce was published in an `akj1-` code, so it
+ * is replaced rather than committed to.
+ */
+export function decideUpgrade(raw: unknown, account: string, freshNonce: string): StoredDevice | null {
+  const stored = parseStoredDevice(raw, account);
+  if (!stored || stored.enrollment !== null || (raw as Record<string, unknown>)['joinForm'] !== undefined) return null;
+  return { ...stored, joinForm: 'akj2', nonceJ: freshNonce };
+}
+
 export interface Enrollment {
   origin: string;
   vaultId: string;
@@ -109,9 +144,17 @@ export interface StoredDevice {
   label: string;
   /** The join nonce of the current join; under `akj2` it stays private until the reveal. */
   nonceJ: string;
-  /** Entries stored before committed codes read as `akj1`: their nonce was already published in an `akj1-` code. */
+  /**
+   * Entries stored before committed codes read as `akj1`: their nonce was already
+   * published in an `akj1-` code. One with no offer yet is moved to `akj2` with a
+   * fresh nonce by {@link DeviceStore.upgrade}.
+   */
   joinForm: JoinForm;
-  /** Accepted offers not followed by this device's approved `device_add`; persists until the person resumes. */
+  /**
+   * Accepted offers not followed by this device's approved `device_add`; persists
+   * until the person resumes. An entry stored before the count with a pending
+   * offer reads as one attempt.
+   */
   attempts: number;
   enrollment: Enrollment | null;
 }
@@ -124,6 +167,17 @@ export interface DeviceStore {
    * the read, the {@link decideAdvance} rule and the write happen in one step.
    */
   advance(next: StoredDevice): Promise<AdvanceResult>;
+  /**
+   * Compare-and-save of an accepted offer, atomic against every other tab: the
+   * read, the {@link decideAccept} rule and the write (enrollment and the raised
+   * attempt count) happen in one step.
+   */
+  accept(expected: StoredDevice, enrollment: Enrollment, limit: number): Promise<AcceptResult>;
+  /**
+   * Read the entry, first applying {@link decideUpgrade} with `freshNonce` in the
+   * same atomic step, so every tab ends up with the one nonce the first stored.
+   */
+  upgrade(account: string, freshNonce: string): Promise<StoredDevice | null>;
   delete(account: string): Promise<void>;
 }
 
@@ -176,7 +230,9 @@ export function parseStoredDevice(value: unknown, account: string): StoredDevice
   if (form !== undefined && form !== 'akj2' && form !== 'akj1') return null;
   const attempts = d['attempts'];
   if (attempts !== undefined && !isCount(attempts)) return null;
-  return { v: 1, account, keys: d['keys'], label: d['label'], nonceJ: d['nonceJ'], joinForm: form ?? 'akj1', attempts: attempts ?? 0, enrollment };
+  // A pending offer accepted before the count existed was an attempt too.
+  const counted = attempts ?? (enrollment && !enrollment.confirmed ? 1 : 0);
+  return { v: 1, account, keys: d['keys'], label: d['label'], nonceJ: d['nonceJ'], joinForm: form ?? 'akj1', attempts: counted, enrollment };
 }
 
 export function memoryDeviceStore(): DeviceStore & { entries: Map<string, StoredDevice> } {
@@ -194,6 +250,18 @@ export function memoryDeviceStore(): DeviceStore & { entries: Map<string, Stored
       const { outcome, write, position } = decideAdvance(stored, next);
       if (write) entries.set(next.account, structuredClone(write));
       return { outcome, stored, position };
+    },
+    async accept(expected, enrollment, limit) {
+      const stored = parseStoredDevice(entries.get(expected.account) ?? null, expected.account);
+      const { outcome, write } = decideAccept(stored, expected, enrollment, limit);
+      if (write) entries.set(expected.account, structuredClone(write));
+      return { outcome, stored, device: write ?? stored };
+    },
+    async upgrade(account, freshNonce) {
+      const raw = entries.get(account) ?? null;
+      const write = decideUpgrade(raw, account, freshNonce);
+      if (write) entries.set(account, structuredClone(write));
+      return write ?? parseStoredDevice(raw, account);
     },
     async delete(account) {
       entries.delete(account);
@@ -240,24 +308,26 @@ async function withStore<T>(factory: IDBFactory, mode: IDBTransactionMode, run: 
   }
 }
 
-/** Read, decide and write in one `readwrite` transaction, so no other tab interleaves. */
-async function advanceInTransaction(factory: IDBFactory, next: StoredDevice): Promise<AdvanceResult> {
+/**
+ * Read the raw entry, decide and write in one `readwrite` transaction, so no
+ * other tab interleaves between the read and the write.
+ */
+async function compareAndSet<R>(factory: IDBFactory, account: string, decide: (raw: unknown) => { write: StoredDevice | null; result: R }): Promise<R> {
   const db = await openDb(factory);
   try {
     const tx = db.transaction(STORE, 'readwrite');
     const store = tx.objectStore(STORE);
-    return await new Promise<AdvanceResult>((resolve, reject) => {
-      let result: AdvanceResult | null = null;
-      tx.oncomplete = () => (result ? resolve(result) : reject(new Error('indexeddb transaction ended without a decision')));
+    return await new Promise<R>((resolve, reject) => {
+      let decided: { result: R } | null = null;
+      tx.oncomplete = () => (decided ? resolve(decided.result) : reject(new Error('indexeddb transaction ended without a decision')));
       tx.onabort = () => reject(tx.error ?? new Error('indexeddb transaction aborted'));
       tx.onerror = () => reject(tx.error ?? new Error('indexeddb transaction failed'));
-      const read = store.get(next.account) as IDBRequest<unknown>;
+      const read = store.get(account) as IDBRequest<unknown>;
       read.onerror = () => reject(read.error ?? new Error('indexeddb request failed'));
       // The write is issued inside the read's own callback, where the transaction is certainly active.
       read.onsuccess = () => {
-        const stored = parseStoredDevice(read.result, next.account);
-        const { outcome, write, position } = decideAdvance(stored, next);
-        result = { outcome, stored, position };
+        const { write, result } = decide(read.result);
+        decided = { result };
         if (write) store.put(write);
       };
     });
@@ -274,7 +344,23 @@ export function indexedDbDeviceStore(factory: IDBFactory = indexedDB): DeviceSto
     async put(device) {
       await withStore(factory, 'readwrite', (s) => s.put(device));
     },
-    advance: (next) => advanceInTransaction(factory, next),
+    advance: (next) =>
+      compareAndSet(factory, next.account, (raw) => {
+        const stored = parseStoredDevice(raw, next.account);
+        const { outcome, write, position } = decideAdvance(stored, next);
+        return { write, result: { outcome, stored, position } };
+      }),
+    accept: (expected, enrollment, limit) =>
+      compareAndSet(factory, expected.account, (raw) => {
+        const stored = parseStoredDevice(raw, expected.account);
+        const { outcome, write } = decideAccept(stored, expected, enrollment, limit);
+        return { write, result: { outcome, stored, device: write ?? stored } };
+      }),
+    upgrade: (account, freshNonce) =>
+      compareAndSet(factory, account, (raw) => {
+        const write = decideUpgrade(raw, account, freshNonce);
+        return { write, result: write ?? parseStoredDevice(raw, account) };
+      }),
     async delete(account) {
       await withStore(factory, 'readwrite', (s) => s.delete(account));
     },
