@@ -254,7 +254,7 @@ export async function runCostWorkload(client: LabClient, needles: NeedleSet, web
       const body = utf8Encode(JSON.stringify({ v: 1, event_id: randomId(), revoke_sids: [], revoke_dids: [t.laptop.keys.record.device_id], min_iat: [] }));
       const ts = String(Math.floor(Date.now() / 1000));
       const sig = await webhookSignature(webhookSecret, ts, body);
-      phase.must(await client.raw('/internal/v1/revocations', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': sig } }), 'revocation webhook', 200);
+      phase.must(await client.raw('/internal/v1/revocations', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Auth-Signature': sig } }), 'revocation webhook', 200);
       phase.record.operations++;
     }
     await Promise.all(

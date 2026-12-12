@@ -24,7 +24,7 @@
  *
  * `proof-origin` is only for a local `wrangler dev --env staging` run, where the
  * runtime rewrites request URLs to the route host with the local protocol; pass
- * http://vault-staging.agentkit.best so AKV-Proof binds the URL the Worker sees.
+ * http://vault-staging.agentkit.best so AKV-Auth-Proof binds the URL the Worker sees.
  *
  * The vault account is the token `sub`. The two smoke devices are reused across
  * runs (see staging-smoke-device-state.ts) because ak-web binds device keys per
@@ -107,7 +107,7 @@ async function main(): Promise<void> {
     if (device) {
       const { token } = await tokenFor(device.label, device.secrets.signSeed);
       headers['Authorization'] = `Bearer ${token}`;
-      headers['AKV-Proof'] = buildProof({ htm: method, htu: `${proofOrigin}${path}`, ts: Date.now(), token, body: bytes, secretKey: device.keys.signSecret });
+      headers['AKV-Auth-Proof'] = buildProof({ htm: method, htu: `${proofOrigin}${path}`, ts: Date.now(), token, body: bytes, secretKey: device.keys.signSecret });
     }
     if (method !== 'GET') headers['Idempotency-Key'] = randomId();
     if (bytes.length > 0) headers['Content-Type'] = 'application/json';

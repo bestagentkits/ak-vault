@@ -151,15 +151,22 @@ vault. IndexedDB is readable by script running in the page, which is why the
   Cloudflare redacts a header only when its name contains `auth`, `key`, `secret`,
   `token` or `jwt` (or is a cookie), and long ID-like URL segments heuristically
   ([tail events](https://developers.cloudflare.com/workers/runtime-apis/handlers/tail/)),
-  so `Authorization`, `Idempotency-Key` and `AKV-Device-Key` are hidden but `AKV-Proof` and `AKV-Webhook-Signature` are shown
+  so `Authorization`, `Idempotency-Key`, `AKV-Device-Key` and the renamed proof and
+  webhook signature headers (`AKV-Auth-Proof`, `AKV-Webhook-Auth-Signature`, spec §9
+  items 2-3) are hidden. A client that still sends the earlier names `AKV-Proof` or
+  `AKV-Webhook-Signature`, which the Worker accepts during the transition, has those
+  values shown
   ([#61](https://github.com/bestagentkits/ak-vault/issues/61);
   [platform log scan](./red-team-evidence.md#platform-log-scan)). `wrangler tail`
   is a live view for account members with tail access and stores nothing. A Tail
   Worker, which this project does not configure, could store what it receives and
   can read headers unredacted.
-- **Exception to the rule above (owner waiver, 2026-10-16):** proofs (`AKV-Proof`)
-  and revocation webhook signatures (`AKV-Webhook-Signature`) are visible in the live
-  tail to account operators with Workers Tail permission. This is accepted as
+- **Exception to the rule above (owner waiver, 2026-10-16):** proofs and revocation
+  webhook signatures sent under the earlier header names (`AKV-Proof`,
+  `AKV-Webhook-Signature`) are visible in the live tail to account operators with
+  Workers Tail permission, until those clients move to the new names and the Worker
+  stops accepting the old ones
+  ([#267](https://github.com/bestagentkits/ak-vault/issues/267)). This is accepted as
   account-operator access because each proof is single-use (`jti`) and bound to the
   token hash, method, URL and body within a ±60 s window, and each webhook signature
   covers one timestamped body with a single-use `event_id`

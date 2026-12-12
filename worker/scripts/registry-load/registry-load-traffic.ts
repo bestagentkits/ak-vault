@@ -60,7 +60,7 @@ export async function seedRegistry(client: LabClient, webhookSecret: string, ent
       const ts = String(Math.floor(Date.now() / 1000));
       const res = await client.raw('/internal/v1/revocations', {
         method: 'POST',
-        headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': await webhookSignature(webhookSecret, ts, body) },
+        headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Auth-Signature': await webhookSignature(webhookSecret, ts, body) },
         body,
       });
       status = res.status === 409 && attempt > 1 ? 200 : res.status;

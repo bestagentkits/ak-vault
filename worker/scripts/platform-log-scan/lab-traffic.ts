@@ -150,7 +150,7 @@ export async function runLabTraffic(client: LabClient, needles: NeedleSet, webho
     const ts = String(Math.floor(Date.now() / 1000));
     const sig = signature ?? (await webhookSignature(webhookSecret, ts, body));
     needles.add('webhook_material', sig);
-    return client.raw('/internal/v1/revocations', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Signature': sig } });
+    return client.raw('/internal/v1/revocations', { method: 'POST', body, headers: { 'Content-Type': 'application/json', 'AKV-Webhook-Timestamp': ts, 'AKV-Webhook-Auth-Signature': sig } });
   };
   const revokeBody = utf8Encode(JSON.stringify({ v: 1, event_id: randomId(), revoke_sids: [owner.sid], revoke_dids: [laptop.keys.record.device_id], min_iat: [] }));
   expect('webhook revokes the owner session', await webhook(revokeBody), 200);

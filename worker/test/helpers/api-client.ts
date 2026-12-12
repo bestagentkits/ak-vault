@@ -1,6 +1,6 @@
 /**
  * Calls the real Worker entry (and through it the real Durable Objects) with a
- * device-bound token and a signed AKV-Proof, the way a client would.
+ * device-bound token and a signed AKV-Auth-Proof, the way a client would.
  */
 import { env } from 'cloudflare:workers';
 import { buildProof, createDeviceKeys, randomId, utf8Encode, type DeviceKeys, type DeviceKind, type Role } from '@ak-vault/protocol';
@@ -33,6 +33,8 @@ export interface CallOptions {
   /** Sign the proof for a different URL / body / method. */
   proofUrl?: string;
   proofBody?: Uint8Array;
+  /** Header names the proof is sent under; default the current `AKV-Auth-Proof` only. */
+  proofHeaders?: string[];
   idempotencyKey?: string | null;
   env?: Partial<Env>;
   rawBody?: Uint8Array;
@@ -62,7 +64,7 @@ export async function call(device: TestDevice | null, method: string, path: stri
   else if (device && token) {
     proof = buildProof({ htm: method, htu: opts.proofUrl ?? url, ts: Date.now(), token, body: opts.proofBody ?? bytes, secretKey: opts.proofSecret ?? device.keys.signSecret });
   }
-  if (proof) headers['AKV-Proof'] = proof;
+  if (proof) for (const name of opts.proofHeaders ?? ['AKV-Auth-Proof']) headers[name] = proof;
   const idem = opts.idempotencyKey === undefined ? (method === 'GET' ? null : randomId()) : opts.idempotencyKey;
   if (idem) headers['Idempotency-Key'] = idem;
   if (bytes.length > 0) headers['Content-Type'] = 'application/json';

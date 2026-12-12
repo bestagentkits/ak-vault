@@ -90,9 +90,10 @@ export function requireRateBudget(sql: SqlStorage, bucket: RateBucket, subject: 
 }
 
 /**
- * Verify `AKV-Proof` against `signPub` and burn its `jti` for this device. With
- * `sql === null` only the signature and bindings are checked and nothing is
- * kept (genesis preflight before the vault has storage).
+ * Verify the request proof (header `AKV-Auth-Proof`, or the earlier `AKV-Proof`)
+ * against `signPub` and burn its `jti` for this device. With `sql === null` only the
+ * signature and bindings are checked and nothing is kept (genesis preflight before the
+ * vault has storage).
  */
 export function verifyRequestProof(sql: SqlStorage | null, req: VaultRequest, signPub: string): void {
   if (!req.proof) throw new ApiError('unauthorized');

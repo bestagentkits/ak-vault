@@ -107,8 +107,11 @@ page and docs, and its own CI run is linked from its pull request.
       [data classification](./data-classification.md#handling-rules). The owner
       confirmed the complement, Workers Tail access on production restricted, on
       2026-10-16 ([record on #8](https://github.com/bestagentkits/ak-vault/issues/8#issuecomment-6212137235)); agents did not inspect the account, so it
-      rests on the owner's statement. #61 stays open as later hardening (rename the
-      headers).
+      rests on the owner's statement. Later hardening
+      ([#61](https://github.com/bestagentkits/ak-vault/issues/61)) renamed the headers
+      to `AKV-Auth-Proof` and `AKV-Webhook-Auth-Signature`, which tail redacts; the
+      waiver still covers clients that send the earlier names while the Worker accepts
+      them.
 - [x] Revocation: a revoked session or device is refused on its next request even
       with an unexpired token (a short-lived token, at most 120 s, at its `exp`:
       owner decision on [#63](https://github.com/bestagentkits/ak-vault/issues/63));
