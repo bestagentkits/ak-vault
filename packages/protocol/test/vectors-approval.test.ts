@@ -24,6 +24,7 @@ describe('approval.json', () => {
   });
   it.each(named(v.decisions))('signs and verifies %s', async (_n, c) => {
     const d = c.decision;
+    const first = v.cases.find((r: { name: string }) => r.name === c.request_case).wire;
     const signed = signApprovalDecision(b64decode(approver.sign_seed), { request: first, decision: d.decision, ...(d.ttl_s === undefined ? {} : { ttlS: d.ttl_s }), approver: d.approver, ts: d.ts });
     expect(signed).toEqual(d);
     const seed = b64decode(approver.sign_seed);

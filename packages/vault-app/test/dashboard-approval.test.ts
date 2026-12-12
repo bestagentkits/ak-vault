@@ -77,6 +77,26 @@ describe('approval screen', () => {
     expect(verifyApprovalDecision(row.decision, wire, { approverSignPub: approverOf(world, page).sign_pub, maxTtlS: SUBJECT.max_ttl_s })).toMatchObject({ decision: 'allow_once' });
   });
 
+  it('shows the program, its hash and the variable of an exec-scope request', async () => {
+    const world = new FakeWorld();
+    const exec = { path: '/usr/local/bin/notify', hash: `sha256:${'cd'.repeat(32)}`, env: 'BOT_TOKEN' };
+    const wire = world.seedApproval(world.owner, { ...SUBJECT, exec });
+    const { page } = await openApprovalPage(world, wire.request_id);
+    expect(page.controller.current()).toMatchObject({ kind: 'approval', open: true, request: { secret: SECRET, exec } });
+    expect(byTestId(page.root, 'approval-exec-path').textContent).toBe(exec.path);
+    expect(byTestId(page.root, 'approval-exec-hash').textContent).toBe(exec.hash);
+    expect(byTestId(page.root, 'approval-exec-env').textContent).toBe(exec.env);
+    for (const e of world.exchanges) expect(`${e.url} ${e.requestBody} ${e.responseBody}`).not.toContain(exec.path);
+  });
+
+  it('shows no program for an ordinary request', async () => {
+    const world = new FakeWorld();
+    const wire = world.seedApproval(world.owner, SUBJECT);
+    const { page } = await openApprovalPage(world, wire.request_id);
+    expect(page.controller.current()).toMatchObject({ kind: 'approval', request: { exec: null } });
+    expect(allByTestId(page.root, 'approval-exec-path')).toHaveLength(0);
+  });
+
   it('allows for a while with the chosen TTL, and denies', async () => {
     const world = new FakeWorld();
     const first = world.seedApproval(world.owner, SUBJECT);

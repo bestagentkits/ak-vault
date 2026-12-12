@@ -25,13 +25,11 @@ func checkApproval(t *testing.T, f *rec, n *counter) {
 	}
 	requester, approver := devices["alice-phone"], devices["alice-laptop"]
 
-	var first any
+	wires := map[string]any{}
 	for _, c := range f.recs("cases") {
 		epoch := c.i64("key_epoch")
 		wire := mustOK(ParseApprovalRequest(c.raw("wire")))(t, c.path+".wire")
-		if first == nil {
-			first = c.raw("wire")
-		}
+		wires[c.str("name")] = c.raw("wire")
 		subject := mustOK(ParseApprovalSubject(c.raw("subject")))(t, c.path+".subject")
 		got := mustOK(SealApprovalRequest(SealApprovalRequestArgs{
 			VK: keys[epoch].vk, SignSecret: requester.seed, VaultID: wire.VaultID, KeyEpoch: epoch, Requester: requester.id,
@@ -50,6 +48,10 @@ func checkApproval(t *testing.T, f *rec, n *counter) {
 		n.add(1)
 	}
 	for _, c := range f.recs("decisions") {
+		first, ok := wires[c.str("request_case")]
+		if !ok {
+			t.Fatalf("%s: request_case names no case", c.path)
+		}
 		want := mustOK(ParseApprovalDecision(c.raw("decision")))(t, c.path)
 		got := mustOK(SignApprovalDecision(approver.seed, first, want.Decision, want.TTLS, approver.id, want.TS))(t, c.path)
 		eqJSON(t, c.path+" decision", got, c.raw("decision"))
