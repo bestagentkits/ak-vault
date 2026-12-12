@@ -109,8 +109,8 @@ describe('token verification', () => {
   });
 
   // The unreachable issuer is simulated with the rejection workerd gives a failed
-  // subrequest. A real failed connection would pass the same way, but workerd also
-  // prints it as an uncaught exception even though the Worker catches it.
+  // subrequest, so no socket is opened. The kind of failure does not matter: `load` in
+  // src/auth/jwks.ts catches whatever `fetch` throws and answers `unavailable()` (503).
   it('fails closed with 503 when the JWKS endpoint is unreachable', async () => {
     clearJwksCache();
     const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network connection lost.'));
