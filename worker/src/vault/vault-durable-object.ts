@@ -99,6 +99,9 @@ export class VaultDurableObject extends DurableObject<Env> {
       applyVaultSchema(this.sql);
       // Vaults that stored records before change-log heads existed get them once, in log order.
       ctx.storage.transactionSync(() => backfillLogHeads(this.sql));
+      // Vaults without usable membership resume facts get them once, outside any request
+      // transaction, so a refused append never replays the chain (see MembershipStore).
+      ctx.storage.transactionSync(() => this.membership.backfillResumeFacts());
     }
   }
 

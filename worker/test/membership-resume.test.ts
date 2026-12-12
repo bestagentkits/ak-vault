@@ -6,10 +6,11 @@
  * full replay; a rejected event is refused without one.
  */
 import { env } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
+import { evictDurableObject, runInDurableObject } from 'cloudflare:test';
 import { b64encode, randomBytes, verifyMembershipChain, verifyMembershipChainForResume, type MembershipEvent } from '@ak-vault/protocol';
 import { describe, expect, it, vi } from 'vitest';
-import type { MembershipStore } from '../src/vault/membership-store.js';
+import { MembershipStore } from '../src/vault/membership-store.js';
+import { replayStateFor } from '../src/vault/request-replay-state.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 
 const stubFor = (vaultId: string) => env.VAULT.get(env.VAULT.idFromName(vaultId));
@@ -37,6 +38,26 @@ async function vaultOfLength(rekeys: number): Promise<VaultFixture> {
   const fx = await VaultFixture.create();
   for (let i = 0; i < rekeys; i++) expect((await fx.rekey()).status).toBe(201);
   return fx;
+}
+
+/** Stop the vault object cleanly (its proof replay state saved), so the next request starts a new one. */
+async function cleanRestart(fx: VaultFixture): Promise<void> {
+  await inside(fx, ({ sql }) => replayStateFor(sql, Date.now()).flush(Date.now()));
+  await evictDurableObject(stubFor(fx.vaultId));
+}
+
+/** The `membership_resume_fallback` lines written while `run` executes, parsed. */
+async function fallbackLogs(run: () => Promise<void>): Promise<unknown[]> {
+  const spy = vi.spyOn(console, 'log');
+  try {
+    await run();
+    return spy.mock.calls
+      .map((args) => String(args[0]))
+      .filter((line) => line.includes('membership_resume_fallback'))
+      .map((line) => JSON.parse(line) as unknown);
+  } finally {
+    spy.mockRestore();
+  }
 }
 
 const resumeFacts = (sql: SqlStorage) => sql.exec<{ v: string }>("SELECT v FROM meta WHERE k = 'membership_resume'").toArray()[0]?.v;
@@ -113,5 +134,66 @@ describe('resumable membership verification', () => {
       expect(chainReads()).toBe(0);
     });
     expect((await fx.append(forged)).json.error.code).toBe('invalid_signature');
+  });
+
+  it('backfills missing resume facts once at object start, so refused appends never replay the chain', async () => {
+    const fx = await vaultOfLength(3);
+    await inside(fx, ({ sql, membership }) => {
+      sql.exec("DELETE FROM meta WHERE k = 'membership_resume'");
+      membership.invalidate();
+    });
+    await cleanRestart(fx);
+    const { event } = fx.rekeyEvent();
+    const forged: MembershipEvent = { ...event, sig: b64encode(randomBytes(64)) };
+    const chainSpy = vi.spyOn(MembershipStore.prototype, 'chain');
+    let logs: unknown[];
+    try {
+      logs = await fallbackLogs(async () => {
+        expect((await fx.append(forged)).json.error.code).toBe('invalid_signature');
+        expect((await fx.append(forged)).json.error.code).toBe('invalid_signature');
+      });
+      expect(chainSpy.mock.calls.length).toBe(1);
+    } finally {
+      chainSpy.mockRestore();
+    }
+    expect(logs).toEqual([{ code: 'membership_resume_fallback', reason: 'missing' }]);
+    await inside(fx, ({ sql, membership }) => {
+      const state = membership.requireState();
+      expect(state).toEqual(verifyMembershipChain(fx.events));
+      expect(JSON.parse(resumeFacts(sql)!)).toEqual({ seq: state.seq, head: state.head, recovery_authors: [fx.recoveryAuthorId()], fenced_role_set: false });
+    });
+    expect((await fx.rekey()).status).toBe(201);
+  });
+
+  it('replays nothing at object start when the resume facts are current', async () => {
+    const fx = await vaultOfLength(2);
+    await cleanRestart(fx);
+    const chainSpy = vi.spyOn(MembershipStore.prototype, 'chain');
+    try {
+      const logs = await fallbackLogs(async () => {
+        expect((await fx.rekey()).status).toBe(201);
+      });
+      expect(logs).toEqual([]);
+      expect(chainSpy.mock.calls.length).toBe(0);
+    } finally {
+      chainSpy.mockRestore();
+    }
+  });
+
+  it.each([
+    ['missing', (sql: SqlStorage) => sql.exec("DELETE FROM meta WHERE k = 'membership_resume'")],
+    ['stale', (sql: SqlStorage) => sql.exec("UPDATE meta SET v = json_set(v, '$.seq', json_extract(v, '$.seq') - 1) WHERE k = 'membership_resume'")],
+    ['invalid', (sql: SqlStorage) => sql.exec("UPDATE meta SET v = 'not json' WHERE k = 'membership_resume'")],
+  ])('logs a fallback with reason %s and no data', async (reason, tamper) => {
+    const fx = await vaultOfLength(1);
+    const { event } = fx.rekeyEvent();
+    const logs = await fallbackLogs(() =>
+      inside(fx, ({ sql, membership }) => {
+        tamper(sql);
+        membership.invalidate();
+        membership.verifyAppend(event);
+      }),
+    );
+    expect(logs).toEqual([{ code: 'membership_resume_fallback', reason }]);
   });
 });
