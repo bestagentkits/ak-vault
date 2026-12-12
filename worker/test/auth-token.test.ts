@@ -1,7 +1,7 @@
 /** Token (ES256 JWT) and proof-of-possession checks: wrong iss/aud/alg/kid, time claims, replay, theft. */
 import { b64encode, buildProof, randomBytes, utf8Encode } from '@ak-vault/protocol';
 import { env } from 'cloudflare:workers';
-import { beforeAll, describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { clearJwksCache } from '../src/auth/jwks.js';
 import { BASE, call } from './helpers/api-client.js';
 import { mintToken, signJwt, TEST_AUDIENCE, TEST_ISSUER } from './helpers/issuer.js';
@@ -108,11 +108,19 @@ describe('token verification', () => {
     expect((await call(fx.owner, 'GET', membershipPath(), undefined, { token: null, proof: null })).status).toBe(401);
   });
 
-  // workerd logs "Uncaught (in promise) ... Network connection lost" for any failed
-  // subrequest even when the caller catches it; the Worker handles the error.
+  // The unreachable issuer is simulated with the rejection workerd gives a failed
+  // subrequest. A real failed connection would pass the same way, but workerd also
+  // prints it as an uncaught exception even though the Worker catches it.
   it('fails closed with 503 when the JWKS endpoint is unreachable', async () => {
     clearJwksCache();
-    const res = await call(fx.owner, 'GET', membershipPath(), undefined, { env: { VAULT_JWKS_JSON: '', VAULT_JWKS_URL: 'https://127.0.0.1:9/keys.json' } });
+    const fetchSpy = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('Network connection lost.'));
+    let res: Awaited<ReturnType<typeof call>>;
+    try {
+      res = await call(fx.owner, 'GET', membershipPath(), undefined, { env: { VAULT_JWKS_JSON: '', VAULT_JWKS_URL: 'https://issuer.invalid/keys.json' } });
+      expect(fetchSpy).toHaveBeenCalledWith('https://issuer.invalid/keys.json', expect.anything());
+    } finally {
+      fetchSpy.mockRestore();
+    }
     clearJwksCache();
     expect(res.status).toBe(503);
     expect(res.json.error.code).toBe('unauthorized');
