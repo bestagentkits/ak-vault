@@ -254,13 +254,7 @@ func checkNameTag(t *testing.T, f *rec, n *counter) {
 		name := c.str("name")
 		if c.has("name_utf16_hex") {
 			// A lone surrogate has no UTF-8 form; Go receives its WTF-8 bytes.
-			units := mustOK(hex.DecodeString(c.str("name_utf16_hex")))(t, c.path)
-			var b []byte
-			for i := 0; i+1 < len(units); i += 2 {
-				r := rune(units[i])<<8 | rune(units[i+1])
-				b = append(b, wtf8(r)...)
-			}
-			name = string(b)
+			name = string(wtf8FromUTF16Hex(t, c.path, c.str("name_utf16_hex")))
 		}
 		return NameTag(k, name)
 	}
@@ -310,6 +304,18 @@ func wtf8(r rune) []byte {
 		return []byte{byte(0xE0 | r>>12), byte(0x80 | (r>>6)&0x3F), byte(0x80 | r&0x3F)}
 	}
 	return []byte(string(r))
+}
+
+// wtf8FromUTF16Hex decodes big-endian UTF-16 code units given as hex into
+// WTF-8, one unit at a time, so a lone surrogate keeps its own bytes.
+func wtf8FromUTF16Hex(t *testing.T, path, s string) []byte {
+	t.Helper()
+	units := mustOK(hex.DecodeString(s))(t, path)
+	var b []byte
+	for i := 0; i+1 < len(units); i += 2 {
+		b = append(b, wtf8(rune(units[i])<<8|rune(units[i+1]))...)
+	}
+	return b
 }
 
 func checkEnrollCodes(t *testing.T, f *rec, n *counter) {
