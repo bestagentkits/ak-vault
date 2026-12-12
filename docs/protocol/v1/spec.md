@@ -1753,8 +1753,12 @@ devices that honor it, not what a vault member can decrypt (§3).
    the header name, so the rename changes no proof and no vector. During a transition the
    server also accepts the earlier name `AKV-Proof`: it uses `AKV-Auth-Proof` when present,
    else `AKV-Proof`; both present with different values is `400 bad_request`. Clients
-   SHOULD send only `AKV-Auth-Proof`; a later revision removes the earlier name.
-   `GET /v1/meta` names the header in `auth.proof_header`.
+   SHOULD send only `AKV-Auth-Proof`; a later revision removes the earlier name
+   ([#267](https://github.com/bestagentkits/ak-vault/issues/267)).
+   `GET /v1/meta` `auth.proof_header` keeps the earlier name `AKV-Proof` during the
+   transition, because released clients refuse any other value there; it becomes
+   `AKV-Auth-Proof` in the same revision that removes the earlier name. A client MUST
+   accept either value in `auth.proof_header` and send `AKV-Auth-Proof`.
 3. Live revocation: a request consults the revocation registry (revoked `sid`,
    revoked `did`, per-`sub` minimum `iat`). Registry errors fail closed (`503`).
    **Short-lived tokens** (`exp - iat` positive and at most 120 s; vector
@@ -2504,7 +2508,9 @@ under an earlier revision does not verify and is reset rather than migrated.
 - **2026-12 (issue #61):** credential headers renamed so platform log tail redacts their
   values: `AKV-Proof` is now `AKV-Auth-Proof` (§9 item 2, §3.5, §9.7) and
   `AKV-Webhook-Signature` is now `AKV-Webhook-Auth-Signature` (§9 item 3);
-  `AKV-Webhook-Timestamp` is unchanged and `/v1/meta` `auth.proof_header` names the new
-  proof header. The server accepts the earlier names during a transition (new name
-  first; both with different values is `400 bad_request`). Proof and HMAC inputs do not
+  `AKV-Webhook-Timestamp` is unchanged. The server accepts the earlier names during a
+  transition (new name first; both with different values is `400 bad_request`).
+  `/v1/meta` `auth.proof_header` stays `AKV-Proof` until the earlier names are removed
+  ([#267](https://github.com/bestagentkits/ak-vault/issues/267)), because released
+  clients accept only that value. Proof and HMAC inputs do not
   include header names, so no body, signature or vector changes.

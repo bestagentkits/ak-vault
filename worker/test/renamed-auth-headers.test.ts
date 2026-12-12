@@ -64,10 +64,12 @@ describe('proof header names', () => {
     expect(((await res.json()) as { error: { code: string } }).error.code).toBe('bad_request');
   });
 
-  it('meta names the new proof header', async () => {
+  it('meta keeps naming the earlier proof header during the transition', async () => {
+    // Released clients refuse any other value, so meta switches only with the removal
+    // of the earlier name; the Worker accepts both names meanwhile.
     const res = await fetchRaw('/v1/meta');
     const body = (await res.json()) as { auth: { proof_header: string } };
-    expect(body.auth.proof_header).toBe(NEW_PROOF);
+    expect(body.auth.proof_header).toBe(OLD_PROOF);
   });
 });
 

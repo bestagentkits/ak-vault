@@ -13,6 +13,14 @@ export const WEBHOOK_SIGNATURE_HEADER = 'AKV-Webhook-Auth-Signature';
 export const LEGACY_WEBHOOK_SIGNATURE_HEADER = 'AKV-Webhook-Signature';
 
 /**
+ * The proof header `/v1/meta` names in `auth.proof_header`. It stays the earlier name
+ * while the Worker accepts both: released `ak` clients refuse a meta document whose
+ * `proof_header` is not exactly `AKV-Proof`, so it switches to `PROOF_HEADER` only
+ * together with the removal of the earlier name (issue #267).
+ */
+export const META_PROOF_HEADER = LEGACY_PROOF_HEADER;
+
+/**
  * The value under `name`, else under `legacy`, else null. Both present with different
  * values is `400 bad_request`; the message names the headers, never their values.
  */

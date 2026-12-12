@@ -1,7 +1,7 @@
 /** Public, unauthenticated endpoints: `/healthz` and `/v1/meta`. Both work with the kill switch on. */
 import { remoteAccessEnabled, type Env } from '../env.js';
 import { okResult, type ApiResult } from '../http/errors.js';
-import { PROOF_HEADER } from '../http/renamed-header.js';
+import { META_PROOF_HEADER } from '../http/renamed-header.js';
 import { LIMITS, PROTOCOL_VERSIONS, REMOTE_ACCESS_LIMITS, WORKER_VERSION } from '../limits.js';
 
 export function syncEnabled(env: Pick<Env, 'VAULT_SYNC_ENABLED'>): boolean {
@@ -26,7 +26,7 @@ export function meta(env: Env): ApiResult {
       issuer: env.VAULT_ISSUER,
       audience: env.VAULT_AUDIENCE,
       scopes: ['vault:read', 'vault:write'],
-      proof_header: PROOF_HEADER,
+      proof_header: META_PROOF_HEADER,
       idempotency_header: 'Idempotency-Key',
     },
   });
