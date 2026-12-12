@@ -22,7 +22,8 @@ dashboard or a remote MCP client, without weakening local approval.
 
 1. **D1: A request is a signed, sealed object.** The requesting device signs it with its
    device key; the subject (secret name, agent, fingerprint, project, purpose, reason,
-   longest allowed TTL) is sealed under HKDF(VK[e]). The server sees no name, agent or
+   longest allowed TTL, and for an exec scope the program path, program hash and
+   environment variable) is sealed under HKDF(VK[e]). The server sees no name, agent or
    project, and no value ever travels on the channel.
 2. **D2: Only an enrolled human device allows.** A decision (`deny`, `allow_once`,
    `allow_ttl` with `ttl_s ≤ max_ttl_s`) is signed by a human `owner`/`editor` device of

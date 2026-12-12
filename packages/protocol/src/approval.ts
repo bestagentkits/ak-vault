@@ -17,7 +17,8 @@
  * accepts at most one decision per request it has open (anti-replay).
  *
  * The subject carries metadata only (secret name, agent, fingerprint, project,
- * purpose, reason); it never carries a value.
+ * purpose, reason, and for an exec scope the program's path and hash and the
+ * environment variable); it never carries a value.
  */
 import { NONCE_BYTES, TAG_BYTES, xc20pOpen, xc20pSeal } from './aead.js';
 import { b64decode, b64encode } from './base64url.js';
@@ -40,9 +41,29 @@ export const MAX_APPROVAL_AGENT = 128;
 export const MAX_APPROVAL_PROJECT = 1024;
 export const MAX_APPROVAL_PURPOSE = 200;
 export const MAX_APPROVAL_REASON = 500;
+export const MAX_APPROVAL_EXEC_PATH = 4096;
+export const MAX_APPROVAL_EXEC_ENV = 128;
 const MAX_SUBJECT_PLAINTEXT_BYTES = 16_384;
 const FINGERPRINT = /^sha256:[0-9a-f]{64}$/;
+const EXEC_ENV = /^[A-Za-z_][A-Za-z0-9_]*$/;
+/** Absolute: POSIX `/…`, a Windows drive `C:\…` or `C:/…`, or a UNC path (two backslashes). */
+const EXEC_ABSOLUTE_PATH = /^(?:\/|[A-Za-z]:[\\/]|\\\\)/;
+const CONTROL_CHAR = /[\u0000-\u001f\u007f]/;
 const INFO = utf8Encode('akv1/approval-request');
+
+/**
+ * An exec scope: the value is delivered only in `env` of the program at `path` whose
+ * content hash is `hash`. An approval with one answers only that exec scope, and one
+ * without answers only the ordinary scope; neither stands in for the other.
+ */
+export interface ApprovalExecScope {
+  /** The program's absolute path, symlinks resolved, as the requesting device pinned it. */
+  path: string;
+  /** `sha256:<hex>` of the program's content. */
+  hash: string;
+  /** The environment variable the value is delivered in. */
+  env: string;
+}
 
 /** What the requesting device asks the person to allow. Metadata only, never a value. */
 export interface ApprovalSubject {
@@ -56,6 +77,8 @@ export interface ApprovalSubject {
   purpose?: string;
   /** Why the agent asked, in its own words; shown as untrusted text. */
   reason?: string;
+  /** Present when the request is for an exec scope (`ak secrets run`). */
+  exec?: ApprovalExecScope;
   /** The longest "allow for a while" the requesting device will accept, in seconds. */
   max_ttl_s: number;
 }
@@ -99,10 +122,23 @@ function optionalText(obj: Record<string, unknown>, key: string, max: number, wh
   return asWellFormed(asString(obj[key], `${what}.${key}`, max, 1), `${what}.${key}`);
 }
 
+function parseExecScope(value: unknown, what: string): ApprovalExecScope {
+  const obj = asObject(value, what);
+  exactKeys(obj, ['path', 'hash', 'env'], what);
+  const path = asWellFormed(asString(obj['path'], `${what}.path`, MAX_APPROVAL_EXEC_PATH, 1), `${what}.path`);
+  if (CONTROL_CHAR.test(path)) fail('bad_request', `${what}.path contains a control character`);
+  if (!EXEC_ABSOLUTE_PATH.test(path)) fail('bad_request', `${what}.path must be absolute`);
+  const hash = asPrintableAscii(obj['hash'], `${what}.hash`, 71, 71);
+  if (!FINGERPRINT.test(hash)) fail('bad_request', `${what}.hash must be sha256:<64 hex>`);
+  const env = asPrintableAscii(obj['env'], `${what}.env`, MAX_APPROVAL_EXEC_ENV, 1);
+  if (!EXEC_ENV.test(env)) fail('bad_request', `${what}.env must match [A-Za-z_][A-Za-z0-9_]*`);
+  return { path, hash, env };
+}
+
 /** Validate a (decrypted or to-be-sealed) approval subject. */
 export function parseApprovalSubject(value: unknown, what = 'approval subject'): ApprovalSubject {
   const obj = asObject(value, what);
-  exactKeys(obj, ['secret', 'agent', 'fingerprint', 'max_ttl_s'], what, ['project', 'purpose', 'reason']);
+  exactKeys(obj, ['secret', 'agent', 'fingerprint', 'max_ttl_s'], what, ['project', 'purpose', 'reason', 'exec']);
   const fingerprint = asPrintableAscii(obj['fingerprint'], `${what}.fingerprint`, 71, 71);
   if (!FINGERPRINT.test(fingerprint)) fail('bad_request', `${what}.fingerprint must be sha256:<64 hex>`);
   const out: ApprovalSubject = {
@@ -117,6 +153,7 @@ export function parseApprovalSubject(value: unknown, what = 'approval subject'):
   if (project !== undefined) out.project = project;
   if (purpose !== undefined) out.purpose = purpose;
   if (reason !== undefined) out.reason = reason;
+  if (obj['exec'] !== undefined) out.exec = parseExecScope(obj['exec'], `${what}.exec`);
   return out;
 }
 
