@@ -1,6 +1,6 @@
 /** Recovery kit backup vectors (spec §3.12). */
 import { describe, expect, it } from 'vitest';
-import { b64decode, generateBackupPassphrase, kitBackupFileBytes, openKitBackup, parseKitBackupFile, sealKitBackup } from '../src/index.js';
+import { b64decode, checkPortablePassword, generateBackupPassphrase, kitBackupFileBytes, openKitBackup, parseKitBackupFile, sealKitBackup } from '../src/index.js';
 import { expectCode, loadVector, named } from './helpers.js';
 
 describe('kit-backup.json', () => {
@@ -44,6 +44,14 @@ describe('kit-backup.json', () => {
     const c = v.cases[0];
     expect(parseKitBackupFile(c.file)).toEqual(c.file);
     expect(Object.isFrozen(openKitBackup(c.file_text, c.passphrase, c.expected))).toBe(true);
+  });
+  it('seals and opens with a backup passphrase chosen before the Unicode 15.0 pin', () => {
+    // U+1FAE9 is assigned in Unicode 16.0: checkPortablePassword refuses it at entry, sealing does not.
+    const c = v.cases[0];
+    const passphrase = 'legacy backup \u{1FAE9} phrase';
+    expectCode(() => checkPortablePassword(passphrase), 'bad_request');
+    const file = sealKitBackup({ kit: c.kit, recoverySignPub: c.recovery_sign_pub, passphrase, params: c.params });
+    expect(openKitBackup(kitBackupFileBytes(file), passphrase, c.expected)).toEqual(c.kit);
   });
   it('generates distinct 160-bit passphrases in the documented shape that seal', () => {
     const a = generateBackupPassphrase();
