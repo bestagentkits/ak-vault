@@ -1547,6 +1547,14 @@ vault's life, so one machine identity cannot fill `audit_entries_per_vault`; pas
 the append is `403 quota_exceeded`. Removing the device and enrolling a new one gives
 the new device ID its own quota.
 
+A machine client MUST NOT let a refused audit append (`quota_exceeded`, or any other
+refusal or transport failure) block the read or the `run` it records: the read has
+already happened, and the stream records only the reads a machine reports. It
+MUST surface a `quota_exceeded` append to its operator (for example a warning on
+stderr naming the quota and that the device's reads are no longer recorded) and
+SHOULD suggest replacing the device, which starts a new quota. A client never retries
+a `quota_exceeded` append.
+
 ### 7.1 Event plaintext
 
 The plaintext of an entry is the canonical JSON of one event object. Every writer
@@ -2538,7 +2546,8 @@ under an earlier revision does not verify and is reset rather than migrated.
   `edge-cases.json` gains the small-order `R` and `password_unicode` vectors.
 - **2026-12 (issue #14):** machine audit appends and attested appenders, additive: a
   `machine` device may append audit entries (current epoch, no checkpoint, at most
-  `machine_audit_entries_per_device`, §7, §9 item 4, §10); `GET …/audit` returns the
+  `machine_audit_entries_per_device`, §7, §9 item 4, §10), and a machine client never
+  lets a refused append block the read it records (§7); `GET …/audit` returns the
   server-attested appending `device_id` with each entry (`null` for entries appended
   before); the `secret_read` event type and the read event types; and the attestation
   checks `auditAttestationFlags` with `audit.json` `attestation` vectors (§7.1). The
