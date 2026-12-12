@@ -383,6 +383,38 @@ projections, not measurements; each lever is re-measured when it lands.
 - Quotas and rate limits (published by `GET /v1/meta`, owned by
   `worker/src/limits.ts`) bound the worst case per vault.
 
+## Wrap storage bound ([#25](https://github.com/bestagentkits/ak-vault/issues/25))
+
+Wrap sets are the one per-vault store whose growth a vault's owner can drive without
+a byte budget. Owner-authored wrap uploads and voluntary rekeys stop at
+`wraps_per_vault`, but a `rekey` that clears `rekey_required` and a recovery-signed
+`device_add` are exempt ([spec §10](../protocol/v1/spec.md#10-errors-and-limits)),
+because any hard cap there brings back the rekey lockout. Those exempt events are
+bounded only by `membership_events_per_vault` × `wraps_per_request` (10,000 × 256,
+about 2.6 million wraps; values from [`limits.ts`](../../worker/src/limits.ts), which
+wins on any difference). An owner who holds the recovery key can approach that by
+cycling recovery enrollment, removal and the required rekey: about 1.7 million wrap
+rows, roughly 0.5 to 0.8 GB in one vault object, before the membership log is full.
+
+At the [SQLite storage price](#prices-used) ($0.20 per GB-month past the included
+5 GB) one such vault costs about $0.10 to $0.16 a month, inside the 10 GB a Durable
+Object holds; it is not a denial of service of the deployment, only of that owner's
+own vault, whose membership log is then exhausted. What would make it a cost problem
+is the number of vaults, which is why the bound is per account rather than per
+vault:
+
+- **Per-account vault cap.** `vaults_per_account` (3, the dogfood plan limit the
+  owner set on [#237](https://github.com/bestagentkits/ak-vault/issues/237)) is
+  checked at genesis only, so it never blocks a required rekey or recovery. Worst
+  case per account: 3 × 0.8 GB, about $0.50 a month. The cap counts vaults created
+  after it shipped; accounts that already held more keep them.
+- **No byte budget on wrap sets.** A byte budget would have to exempt the same
+  events to keep rekeys and recovery unblocked, so it would bound nothing the event
+  cap does not already bound.
+
+Re-check this section if `membership_events_per_vault`, `wraps_per_request` or
+`vaults_per_account` change, or when paid plans set their own vault counts.
+
 ## Remote access (not measured)
 
 Remote access ([ADR 0002](../adr/0002-browser-device-relay-and-remote-mcp.md)) is on

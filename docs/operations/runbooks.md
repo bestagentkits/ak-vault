@@ -388,6 +388,15 @@ stale vault shows up depends on the revision:
   create a fresh vault. A backup taken after the removal is refused the same way,
   and restoring to before the removal would re-admit the removed device, so never
   do that.
+- Vaults created at the intermediate revision `940c707` (2026-10, #20) that had
+  already appended a `recovery_rotate`: the Worker started recording the membership
+  position of the latest rotation only after that, so these vaults have none stored
+  and treat the latest rotation as position 0. The stale-sealer check on
+  `PUT /recovery` (a bundle sealed before the latest rotation is refused with
+  `conflict`) is therefore off for them. Only local and staging test vaults were
+  created at that revision. Either reset the vault, or have an owner device in an
+  `email_otp` session append a fresh `recovery_rotate`, which records its position
+  and turns the check back on.
 - Vaults from before the role fence revision (2026-10, #22), including production
   vaults: a stored `role_set` without a fence still verifies and their change logs
   still replay, so no migration is needed. Between the fenced changes around such a

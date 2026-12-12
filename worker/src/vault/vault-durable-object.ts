@@ -18,6 +18,7 @@ import { DurableObject } from 'cloudflare:workers';
 import { randomId, type MembershipState, type Role, type SealKeyDoc } from '@ak-vault/protocol';
 import { refuseLegacyRoleSet, type Env } from '../env.js';
 import { ApiError, errorResult, okResult, toApiError, type ApiResult } from '../http/errors.js';
+import { releaseGenesisSlot, reserveGenesisSlot } from './account-vault-cap.js';
 import { appendAudit, readAudit } from './audit-store.js';
 import { backfillLogHeads, forgetLogHead } from './change-log-heads.js';
 import { getChanges } from './changes-feed.js';
@@ -148,6 +149,9 @@ export class VaultDurableObject extends DurableObject<Env> {
       if (!isMutation(req.op)) return this.read(req, auth);
       const replayed = req.op === 'lease.fetch' ? null : lookupIdempotent(this.sql, req);
       if (replayed) return replayed;
+      // Per-account vault cap: only a genesis of a vault that does not exist yet takes a slot.
+      const slot = req.op === 'genesis' && !this.vaultExists() ? auth.state.owner_account : null;
+      if (slot !== null) await reserveGenesisSlot(this.env, slot, req.vaultId);
       try {
         return this.ctx.storage.transactionSync(() => {
           const result = this.mutate(req, auth);
@@ -159,6 +163,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       } catch (err) {
         this.membership.invalidate(); // the cached state may describe a rolled-back append
         forgetLogHead(this.sql);
+        if (slot !== null && !this.vaultExists()) await releaseGenesisSlot(this.env, slot, req.vaultId);
         throw err;
       }
     } catch (err) {
