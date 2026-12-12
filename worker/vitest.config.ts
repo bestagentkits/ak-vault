@@ -55,6 +55,8 @@ export default defineConfig({
   ],
   test: {
     include: ['test/**/*.test.ts'],
+    // Fails the run on any workerd `uncaught exception` other than the deliberate operator restart abort.
+    globalSetup: ['./vitest.runtime-log-guard.ts'],
     testTimeout: 60_000,
     // The workerd runner cannot read Vitest 5's on-disk transformed-module cache.
     fsModuleCache: false,

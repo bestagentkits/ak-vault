@@ -62,9 +62,12 @@ function checkLogFence(sql: SqlStorage, event: MembershipEvent, refuseLegacyRole
   }
   const fence = event.body['log_fence'] as number; // integer >= 0, checked by chain verification
   const head = currentLogSeq(sql);
-  if (fence > head) throw new ApiError('bad_request', { message: 'log_fence is ahead of the change log' });
+  // `reason` lets a client tell these refusals apart without matching message text (spec §10).
+  if (fence > head) throw new ApiError('bad_request', { message: 'log_fence is ahead of the change log', extra: { reason: 'log_fence_ahead' } });
   if (fence < head) throw new ApiError('conflict', { message: 'log_fence is behind the change log head' });
-  if (event.body['log_head'] !== logHeadAt(sql, head)) throw new ApiError('bad_request', { message: 'log_head does not match the change log' });
+  if (event.body['log_head'] !== logHeadAt(sql, head)) {
+    throw new ApiError('bad_request', { message: 'log_head does not match the change log', extra: { reason: 'log_head_mismatch' } });
+  }
 }
 
 /**

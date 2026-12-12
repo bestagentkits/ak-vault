@@ -73,17 +73,30 @@ export class Browser {
     return this.load(this.world.authorize(authUrl, opts));
   }
 
-  /** Sign in, show the join code, have the owner answer and approve it, and reach the vault. */
+  /** Sign in, show the committed join code, run the three-code order with the owner, approve it, and reach the vault. */
   async enroll(): Promise<{ page: Page; sas: string; ownerSas: string }> {
     const page = await this.signIn();
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = this.world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
-    const sas = byTestId(page.root, 'sas').textContent!.replace(/\s/g, '');
-    this.world.approve(joinCode, offer.nonceI);
+    const { sas, ownerSas } = await answerJoin(this.world, page);
+    this.world.approve2();
     await page.controller.checkApproval();
-    return { page, sas, ownerSas: offer.sas };
+    return { page, sas, ownerSas };
   }
+}
+
+/**
+ * Committed enrollment in its three-code order (spec §3.9): the page shows the
+ * `akj2-` join, the owner answers with an `ako2-` offer, the page accepts it and
+ * shows the `akr2-` reveal and its SAS, and the owner takes the reveal and shows
+ * its SAS. Leaves the owner's enrollment pending for `world.approve2()`.
+ */
+export async function answerJoin(world: FakeWorld, page: Page): Promise<{ joinCode: string; offer: string; reveal: string; sas: string; ownerSas: string }> {
+  const joinCode = byTestId(page.root, 'join-code').textContent!;
+  const offer = world.offer2For(joinCode).code;
+  await page.controller.submitOffer(offer);
+  const reveal = byTestId(page.root, 'reveal-code').textContent!;
+  const sas = byTestId(page.root, 'sas').textContent!.replace(/\s/g, '');
+  const ownerSas = world.takeReveal(reveal);
+  return { joinCode, offer, reveal, sas, ownerSas };
 }
 
 export function byTestId(root: ParentNode, id: string): HTMLElement {

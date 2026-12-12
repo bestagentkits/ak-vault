@@ -26,6 +26,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Lease request subject (env var names, secret references, purpose) | Sealed by the sandbox to the epoch's `seal_pub` under its own context ([spec §3.14](../protocol/v1/spec.md#314-sandbox-secret-leases)); the Worker never sees it in plaintext |
 | Lease grant values | Sealed by the approving device to the sandbox's one-time lease key; deleted from the server when fetched, revoked or expired |
 | Audit of drained sealed operations and dropped profile fields (`sealed_applied`, `sealed_refused`, `profile_invalid`, `profile_provenance_invalid`) and of dashboard rotation state changes (`rotation_*`: type, item ID, author device, time) | Encrypted audit stream |
+| Audit of member changes (`member_add`, `role_set`, `member_remove`: the member account, its roles and its device IDs, as the membership log already names them) and of remote MCP calls (`mcp_call`: client ID, relay tool and outcome code, never arguments or results); field sets in [spec §7.1](../protocol/v1/spec.md#71-event-plaintext) | Encrypted audit stream |
 
 ## Visible operational metadata (unavoidable)
 
@@ -174,8 +175,9 @@ vault. IndexedDB is readable by script running in the page, which is why the
 **Errors**
 
 - Responses use the stable `{"error":{"code","message"}}` shape
-  ([spec §10](../protocol/v1/spec.md#10-errors-and-limits)); messages never echo
-  bodies, tokens, names or item IDs beyond the path.
+  ([spec §10](../protocol/v1/spec.md#10-errors-and-limits)), plus stable scalar extras
+  such as `error.reason`, never request data; messages never echo bodies, tokens,
+  names or item IDs beyond the path.
 - Internal exceptions are mapped to a code before leaving the Worker; stack traces
   are not returned.
 

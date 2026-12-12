@@ -9,7 +9,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openItem } from '@ak-vault/protocol';
 import { openRecord } from '../src/sync/vault-sync.js';
 import { ACCOUNT, FakeWorld } from './helpers/fake-world.js';
-import { Browser, allByTestId, byTestId, settle, type Page } from './helpers/dashboard-page.js';
+import { Browser, answerJoin, allByTestId, byTestId, settle, type Page } from './helpers/dashboard-page.js';
 
 const S = (n: string) => `sentinel-history-${n}-4d1e8a07c3`;
 
@@ -82,10 +82,8 @@ describe('history', () => {
   it('opens the history of a vault that gained a device after this browser last pulled', async () => {
     const { world, page } = await threeRevisions();
     const second = await new Browser(world).signIn();
-    const joinCode = byTestId(second.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await second.controller.submitOffer(offer.code);
-    world.approve(joinCode, offer.nonceI);
+    await answerJoin(world, second);
+    world.approve2();
     await page.controller.refresh();
     page.controller.openHistory(itemIdOf(world));
     expect(page.controller.current().kind).toBe('history');
@@ -140,10 +138,8 @@ describe('history', () => {
     world.ownerSet('rotated', S('new'));
     const b = new Browser(world);
     const page = await b.signIn();
-    const joinCode = byTestId(page.root, 'join-code').textContent!;
-    const offer = world.offerFor(joinCode);
-    await page.controller.submitOffer(offer.code);
-    world.approve(joinCode, offer.nonceI, { omitEpochs: [1] });
+    await answerJoin(world, page);
+    world.approve2({ omitEpochs: [1] });
     await page.controller.checkApproval();
     expect(page.controller.current().kind).toBe('vault');
     openHistory(page);

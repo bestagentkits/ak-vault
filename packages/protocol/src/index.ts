@@ -52,7 +52,8 @@
  * and the head kept at the witnessed position to refuse a restored-then-regrown log).
  *
  * Audit (§7) — `deriveAuditKey`, `appendAuditEntry`, `verifyAuditChain(entries, {vaultKeys, vaultId, keyEpoch, witnessed?})`,
- * `auditEntryHash`, `parseAuditEventEnvelope`, `signAuditCheckpoint`, `verifyAuditCheckpoint`.
+ * `auditEntryHash`, `parseAuditEventEnvelope`, `parseAuditEvent` (strict per-type fields; unknown types on
+ * their envelope alone), `signAuditCheckpoint`, `verifyAuditCheckpoint`.
  *
  * Policy (§8) — `parsePolicy`, `effectiveGrant(localGrant, policy, sensitivity): LocalGrant`;
  * `resolveItemPolicy(targetItemId, items): {policy, sensitivity}` combines the policy items that
@@ -225,6 +226,7 @@ export {
   type VerifyAuditOptions,
   type AuditChainEntry,
 } from './audit.js';
+export { AUDIT_EVENT_TYPES, AUDIT_MCP_OUTCOMES, MAX_AUDIT_CLIENT_ID, MAX_AUDIT_SUBJECT_DEVICES, parseAuditEvent, type AuditEvent } from './audit-events.js';
 export { effectiveGrant, parsePolicy, type LocalGrant, type PortablePolicy } from './policy.js';
 export {
   MAX_POLICY_ITEM_IDS,

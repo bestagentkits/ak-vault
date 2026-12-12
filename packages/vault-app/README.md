@@ -5,7 +5,9 @@ browser is an enrolled akv1 device: it signs in to ak-web with OAuth 2.1 and PKC
 (client ID `<origin>/app/client.json`), exchanges that sign-in for a five-minute
 device-bound sync token, and holds non-extractable WebCrypto Ed25519 and X25519
 keys in IndexedDB. An owner device approves it with a SAS join code
-(`ak secrets devices approve <join code>`).
+(`ak secrets devices approve <join code>`): committed `akj2-`/`ako2-`/`akr2-` codes
+by default (spec §3.9), or the labelled `akj1-`/`ako1-` fallback for an `ak` CLI
+that cannot answer `akj2-` yet.
 
 It lists and searches metadata, sets values (write-only), deletes items and
 shows each item's history. It never shows, copies or stores a value; tokens and

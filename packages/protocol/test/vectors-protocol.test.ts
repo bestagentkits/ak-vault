@@ -1,9 +1,9 @@
 /** Reproduce membership, records, checkpoints, audit, policy and proof vectors. */
 import { describe, expect, it } from 'vitest';
 import {
-  applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
+  AUDIT_EVENT_TYPES, applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
   openItem, sasCode, sasDigest, sasTranscript, signKeyPairFromSeed, b64encode, utf8Decode, validateWrapRecipients, verifyAuditChain,
-  parseAuditEventEnvelope, verifyAuditCheckpoint, verifyCheckpoint, verifyMembershipChain, verifyProof, verifyRecord, wrapsDigest,
+  parseAuditEvent, parseAuditEventEnvelope, verifyAuditCheckpoint, verifyCheckpoint, verifyMembershipChain, verifyProof, verifyRecord, wrapsDigest,
   type ItemState, type VerifyChainOptions,
 } from '../src/index.js';
 import { expectCode, loadVector, named, type Vec } from './helpers.js';
@@ -133,6 +133,19 @@ describe('audit.json', () => {
   });
   it('every decrypted chain event has a valid envelope', () => {
     for (const c of v.cases as Vec[]) for (const e of c.events) if (!e.opaque) parseAuditEventEnvelope(e.event);
+  });
+  it.each(named(v.events.valid))('event accepts %s', (_n, c: Vec) => {
+    expect(parseAuditEvent(c.event)).toEqual(c.parsed);
+  });
+  it.each(named(v.events.invalid))('event rejects %s', (_n, c: Vec) => {
+    expectCode(() => parseAuditEvent(c.event), c.expect_error);
+  });
+  it('every decrypted chain event parses, and one chain seals every defined type', () => {
+    for (const c of v.cases as Vec[]) for (const e of c.events) if (!e.opaque) parseAuditEvent(e.event);
+    const every = (v.cases as Vec[]).find((c) => c.name === 'every_event_type');
+    const parsed = every.events.map((e: Vec) => parseAuditEvent(e.event));
+    expect(parsed.filter((p: Vec) => p.known).map((p: Vec) => p.type).sort()).toEqual([...AUDIT_EVENT_TYPES]);
+    expect(parsed.filter((p: Vec) => !p.known)).toHaveLength(1);
   });
 });
 

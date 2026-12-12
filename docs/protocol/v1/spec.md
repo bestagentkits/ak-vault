@@ -1220,8 +1220,12 @@ change-log position its author verified, gap-free, when it removed the device, a
 head it computed itself at that position from the records it verified (`""` exactly
 when `log_fence` is 0, else 32 bytes; `bad_request` otherwise). The server MUST refuse a
 removal whose `log_fence` is behind the current head (`409 conflict`: pull and
-re-sign) or ahead of it (`bad_request`), or whose `log_head` is not the stored head at
-the fence (`bad_request`). Right after the removal lands, the remover
+re-sign) or ahead of it (`bad_request` with `error.reason` `log_fence_ahead`), or whose
+`log_head` is not the stored head at the fence (`bad_request` with `error.reason`
+`log_head_mismatch`). The server checks `log_head` only when `log_fence` equals its
+head, so a `log_head_mismatch` after a verified pull is not a race: the log the client
+verified and the log the server stores disagree at the fence (a forked or substituted
+log, or a head-computation fault on either side). Right after the removal lands, the remover
 MUST sign and post a checkpoint (§6, accepted while `rekey_required` is set) so other
 devices witness the log at the fence; the fence itself is the signed `log_fence`, so
 verification never depends on the server keeping that checkpoint.
@@ -1234,8 +1238,9 @@ revocation stops its requests); the remover then retries a `409` fence with back
 keys, so with a colluding server it could keep appending validly signed records. A
 `reader` account or a `machine` device could do the same at any time. Every `role_set`
 therefore signs `log_fence` and `log_head` exactly like a removal, with the same server
-rules (`409 conflict` when behind the current head, `bad_request` when ahead or when
-`log_head` is not the stored head at the fence) and the same scope: records at or
+rules (`409 conflict` when behind the current head, `bad_request` with the same
+`error.reason` when ahead or when `log_head` is not the stored head at the fence) and
+the same scope: records at or
 below the fence were accepted under the account's previous role, records above it
 under the new one. A writing editor can keep the fence of its own demotion stale like
 a removal's; revoke it first. The membership state lists each role change per device
@@ -1535,30 +1540,66 @@ and every reader shares this envelope (the `ak` CLI defines the types below):
 - `type` is 1 to 64 bytes of `[a-z0-9_]`, starting with a letter.
 - `device_id` is the opaque ID (§2) of the device that acted; `ts` is a non-negative
   safe integer in unix milliseconds.
-- Other fields depend on `type`. Events name items and devices by opaque ID only,
+- Other fields depend on `type`. Events name items, devices and sealed operations by
+  opaque ID only, and a member account as the membership log (§4) already names it;
   never a secret name, value, profile text, token, key or recovery material
   (data classification: audit).
 
-Types defined today, each with the fields it carries besides the envelope:
-`item_put`, `item_delete`, `conflict_settled` (`item_id`, `revision`);
-`device_add`, `device_remove` (`subject_device_id`); `rekey`, `recover`,
-`recovery_rotate` (none); `profile_invalid` (`item_id`, `revision`);
-`profile_provenance_invalid` (`item_id`, `revision`, `field`);
-`sealed_applied` (`sealed_id`, `client_id`, `item_id` when it wrote one) and
-`sealed_refused` (`sealed_id`, `client_id`); `mcp_call` (`client_id`, `tool`,
-`outcome`). The `ak` CLI parses each of these strictly: a field its type does not
-carry, or a malformed one, makes it refuse the entry.
+Types defined today, each with the fields it carries besides the envelope (every
+listed field is required unless marked optional):
+
+| Type | Fields |
+|---|---|
+| `item_put`, `item_delete`, `conflict_settled`, `profile_invalid` | `item_id`, `revision` |
+| `profile_provenance_invalid` | `item_id`, `revision`, `field` |
+| `device_add`, `device_remove` | `subject_device_id` |
+| `rekey`, `recover`, `recovery_rotate` | none |
+| `member_add` | `account`, `role`, `subject_device_ids` (at least one) |
+| `role_set` | `account`, `role`, `previous_role` |
+| `member_remove` | `account`, `subject_device_ids` (possibly empty) |
+| `sealed_applied` | `sealed_id`, `client_id`, `item_id` (optional: absent for a write kept local) |
+| `sealed_refused` | `sealed_id`, `client_id` |
+| `mcp_call` | `client_id`, `tool`, `outcome` |
+
+Field formats: `item_id`, `subject_device_id` and `sealed_id` are opaque IDs (§2);
+`revision` is a safe integer `>= 1`; `field` is one of the profile keys (§5.1);
+`account` is a string of 1 to 256 UTF-16 code units (as in §4); `role` and
+`previous_role` are `owner`, `editor` or `reader`; `subject_device_ids` holds at most
+256 opaque IDs in strictly ascending byte order (so none repeats). That 256 is a
+protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
+`devices_per_vault` (§10) plus the recovery enrollment slot, so raising
+`devices_per_vault` past 255 is a protocol change that raises it too (the Worker test
+`vault-storage-limits` asserts the bound holds); `client_id` is 1 to
+256 bytes of printable ASCII (0x20–0x7E, as in §3.6); `tool` is a relay tool (§9.7);
+`outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
+`duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
+`pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+
+A reader parses a defined type strictly: a missing or malformed field, or a field its
+type does not carry (unknown fields included), is `bad_request` and the entry is
+refused (`parseAuditEvent`; vectors: `audit.json` `events`, and the chain case
+`every_event_type`, which seals one event of every defined type and one unknown type).
+Adding a field to a defined type is therefore a protocol change. Readers released
+before this table refuse entries that carry a field they do not know (for example
+`subject_device_id` on `device_add`); item sync is unaffected.
 
 **Unknown types.** A reader MUST accept an event whose `type` it does not define when
 its envelope is well formed, keep only `type`, `device_id` and `ts`, and read no other
 field. It MUST NOT skip or reject the entry or the chain: a newer writer's event type
 never stops an older device from verifying or appending. A new type needs no
 protocol change; a writer MUST choose a name no existing type uses, and MUST NOT
-reuse a defined name with another field set. For example, a `rotation_started`
+reuse a defined name with another field set. A reader MUST NOT infer meaning from the
+fields of an unknown type: the type name alone says what an event is, so an entry
+cannot present a defined event under another name, and a defined name cannot carry
+extra fields past a strict reader. For example, a `rotation_started`
 event from another writer is an unknown type to the CLI, which keeps its envelope only.
 The browser dashboard writes `rotation_started`, `rotation_vault_written`,
 `rotation_revoked`, `rotation_paused`, `rotation_resumed`, `rotation_failed`,
 `rotation_cancelled` and `rotation_cleared`, each carrying `item_id` only.
+These `rotation_*` names are therefore taken: they MUST NOT be added to the
+defined-types table with a different field set, and a writer MUST NOT emit them
+with another meaning. Defining one later means adopting the dashboard's shape
+(`item_id` only).
 
 A writer that does not use this envelope (for example `action` in place of `type`,
 or no `v`) makes a CLI device refuse the chain and stop appending audit entries
@@ -2027,6 +2068,13 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   metadata path is served. A missing or invalid token answers `401` with a
   `WWW-Authenticate: Bearer` header carrying `resource_metadata`, plus
   `error="invalid_token"` when a bearer token was presented and refused.
+  Tool descriptors advertise their required OAuth scope in `securitySchemes` and its
+  `_meta` mirror. A 401 for a recognized mirrored tool call hints `vault-mcp:read`
+  plus that tool's scope, so a client that requests exactly the hinted scopes can
+  still list and search; discovery and unknown tools hint read alone. A valid token
+  missing the tool scope receives 403 `forbidden` with `error.required_scope` (§10)
+  and a Bearer challenge covering the token's existing scopes plus the required
+  scope. The device still checks its own exec grants.
 - **Protocol.** MCP revision 2026-07-28, stateless: POST only (other methods `405`),
   `server/discover`, no `Mcp-Session-Id`. A 2026-07-28 request names its version in
   `MCP-Protocol-Version`; an unsupported value answers `400` `-32022` with the
@@ -2114,6 +2162,13 @@ Errors are `{"error":{"code","message"}}` with stable codes: `unauthorized`,
 `quota_exceeded`, `idempotency_mismatch`, `sync_disabled`, `bad_request`, and the
 server-only `internal` (HTTP 500, fail closed, generic message; a retry may succeed).
 Messages never echo request bodies, item IDs beyond the path, tokens or names.
+Messages are not stable. Where this spec names one, an error also carries a scalar
+`error.reason` (`^[a-z0-9_]{1,64}$`) that is stable like the code and refines it;
+clients branch on `code` and `reason`, never on `message`, and ignore a `reason` they
+do not know. The removal and role fences (§5) return `bad_request` with `reason`
+`log_fence_ahead` (the signed `log_fence` is above the current head) or
+`log_head_mismatch` (the signed `log_head` is not the stored head at the fence); other
+`bad_request` refusals carry no `reason`.
 Limits are published by `GET /v1/meta` and owned by `worker/src/limits.ts`.
 Request budgets are fixed windows of `rate_window_seconds`: per device, per vault,
 `rate_requests_per_window` for requests that pass authorization and as many again for
@@ -2135,6 +2190,10 @@ recovery `device_add` may add one more, so a rekey of every device fits
 are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`).
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 `rekey_required`.
+
+The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
+carries `error.required_scope`, the public scope name the tool needs (one of the PRM
+`scopes_supported`, §9.8); no other error carries it.
 
 Remote access adds three codes, returned by the MCP endpoint as tool errors (§9.8)
 and, except `device_timeout` on the input-request `POST`, never as the HTTP status of
@@ -2281,6 +2340,9 @@ These resolve points the sections above leave open; the vectors in
   above `minKeyEpoch`, and a `kid` that is not an epoch tag are `bad_request`; a substituted, reordered or relabelled decryptable entry is
   `decrypt_failed` (vectors: `audit.json`). `parseAuditEventEnvelope(event)` checks the
   event envelope of a decrypted entry (§7.1) and returns `{type, device_id, ts}`.
+  `parseAuditEvent(event)` also checks the fields of a defined type and returns
+  `{type, device_id, ts, known, fields}`: `known` is false and `fields` empty for a type
+  §7.1 does not define.
 - **Transport proof:** `ts` is unix milliseconds, `jti` is b64 of 16 random bytes,
   `htm` is an uppercase method and `htu` is compared exactly. The proof blob MUST be
   canonical. Bad signature → `invalid_signature`; every other proof failure →
@@ -2410,6 +2472,16 @@ under an earlier revision does not verify and is reset rather than migrated.
 - **2026-11 (issue #242, ADR 0007 Proposed):** sandbox secret leases, additive: lease
   requests and grants (§3.14), the `leases` routes and the lease identity (§9.6, §9 item
   4), behind `VAULT_LEASES_ENABLED`. No existing wire body, route or vector changes.
+- **2026-12 (issue #250):** stable `error.reason` on fence refusals, additive: a
+  removal or role fence refused as `bad_request` now also carries `reason`
+  `log_fence_ahead` or `log_head_mismatch` (§5, §10). Codes, statuses and messages are
+  unchanged; a client that ignores `reason` sees the answers it saw before. No vector
+  changes.
+- **2026-12 (issue #38):** audit event fields (§7.1): the field set and formats of every
+  defined event type, including the `member_add`, `role_set` and `member_remove` audit
+  events the `ak` CLI writes, and the reference parser `parseAuditEvent` with vectors
+  for each type and its rejections. It records what the CLI already writes and reads;
+  no envelope, chain or existing vector changes.
 - **2026-12 (issue #11):** Ed25519 verification refuses a small-order `R` (§11). Clients
   run a portable-password check when the user chooses a password or backup passphrase.
   The check refuses a code point unassigned in Unicode 15.0, or any password on a client

@@ -7,6 +7,7 @@ import {
   computeStateDigest,
   deriveAuditKey,
   membershipEventHash,
+  parseAuditEvent,
   parseAuditEventEnvelope,
   sealEnvelope,
   signAuditCheckpoint,
@@ -143,10 +144,38 @@ export function auditVectors(): Record<string, unknown> {
   const badEnv = (name: string, code: string, event: unknown) => negative(name, code, { event }, () => envelope(event));
   const dev = alicePhone.record.device_id;
   const base = { v: 1, type: 'item_put', device_id: dev, ts: BASE_TS };
+  // One event of every type spec §7.1 defines, then an unknown type, sealed into one chain.
+  const subjects = [bobLaptop.record.device_id, id('device/carol')].sort();
+  const ev = (type: string, fields: JsonObject, ts = BASE_TS): JsonObject => ({ v: 1, type, device_id: dev, ts, ...fields });
+  const itemFields = { item_id: id('item/A'), revision: 3 };
+  const sealedFields = { sealed_id: id('sealed/1'), client_id: 'mcp-client/ci runner' };
+  const typed: Record<string, JsonObject> = {
+    item_put: ev('item_put', itemFields),
+    item_delete: ev('item_delete', itemFields),
+    conflict_settled: ev('conflict_settled', itemFields),
+    device_add: ev('device_add', { subject_device_id: bobLaptop.record.device_id }),
+    device_remove: ev('device_remove', { subject_device_id: bobLaptop.record.device_id }),
+    rekey: ev('rekey', {}),
+    recover: ev('recover', {}),
+    recovery_rotate: ev('recovery_rotate', {}),
+    member_add: ev('member_add', { account: 'acct_carol', role: 'editor', subject_device_ids: subjects }),
+    role_set: ev('role_set', { account: 'acct_carol', role: 'reader', previous_role: 'editor' }),
+    member_remove: ev('member_remove', { account: 'acct_carol', subject_device_ids: subjects }),
+    profile_invalid: ev('profile_invalid', itemFields),
+    profile_provenance_invalid: ev('profile_provenance_invalid', { ...itemFields, field: 'rotate_url' }),
+    sealed_applied: ev('sealed_applied', { ...sealedFields, item_id: id('item/A') }),
+    sealed_refused: ev('sealed_refused', sealedFields),
+    mcp_call: ev('mcp_call', { client_id: 'mcp-client/ci runner', tool: 'run', outcome: 'ok' }),
+  };
+  const everyType = [...Object.values(typed), ev('rotation_started', { item_id: id('item/B') })].map((e, i) => ({ ...e, ts: BASE_TS + i * 1000 }));
+  const everyTypeChain = chain(everyType, 'every-type', everyType.map(() => 2));
+  const okEvent = (name: string, event: JsonObject) => ({ name, event, parsed: parseAuditEvent(event) });
+  const badEvent = (name: string, code: string, event: unknown) => negative(name, code, { event }, () => parseAuditEvent(event));
+  const without = (o: JsonObject, key: string): JsonObject => Object.fromEntries(Object.entries(o).filter(([k]) => k !== key)) as JsonObject;
   return {
     version: 1,
     description:
-      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).',
+      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).',
     vault_keys: { '1': b64(vaultKeys[1]!), '2': b64(vaultKeys[2]!) },
     audit_keys: { '1': b64(deriveAuditKey(vaultKeys[1]!, VAULT_SHARED, 1)), '2': b64(deriveAuditKey(vaultKeys[2]!, VAULT_SHARED, 2)) },
     vault_id: VAULT_SHARED,
@@ -157,6 +186,7 @@ export function auditVectors(): Record<string, unknown> {
       caseOf('chain_extended_after_checkpoint', extended.entries, FULL),
       caseOf('older_epoch_opaque_below_min_key_epoch', e, JOINED_AT_2),
       caseOf('empty_chain', [], { ...FULL, witnessed: null }),
+      caseOf('every_event_type', everyTypeChain.entries, { ...JOINED_AT_2, witnessed: null }),
     ],
     invalid: [
       bad('reordered', 'decrypt_failed', [e[0]!, e[2]!, e[1]!, e[3]!]),
@@ -204,6 +234,65 @@ export function auditVectors(): Record<string, unknown> {
         badEnv('negative_ts', 'bad_request', { ...base, ts: -1 }),
         badEnv('fractional_ts', 'bad_request', { ...base, ts: 1.5 }),
         badEnv('not_an_object', 'bad_request', ['item_put']),
+      ],
+    },
+    events: {
+      valid: [
+        ...Object.entries(typed).map(([type, event]) => okEvent(type, event)),
+        okEvent('sealed_applied_without_item', without(typed['sealed_applied']!, 'item_id')),
+        okEvent('member_remove_without_devices', { ...typed['member_remove']!, subject_device_ids: [] }),
+        okEvent('mcp_call_relay_error_outcome', { ...typed['mcp_call']!, tool: 'request_input', outcome: 'pending_approval' }),
+        okEvent('revision_at_safe_maximum', { ...typed['item_put']!, revision: Number.MAX_SAFE_INTEGER }),
+        okEvent('account_at_256_units', { ...typed['role_set']!, account: 'a'.repeat(256) }),
+        okEvent('client_id_at_256_bytes', { ...typed['sealed_refused']!, client_id: 'c'.repeat(256) }),
+        okEvent('unknown_type_fields_unread', { v: 1, type: 'rotation_started', item_id: id('item/B'), device_id: dev, ts: BASE_TS }),
+        okEvent('unknown_type_with_malformed_defined_field_names', { v: 1, type: 'item_put_v2', item_id: 7, revision: 'x', device_id: dev, ts: BASE_TS }),
+      ],
+      invalid: [
+        badEvent('envelope_rules_apply', 'unsupported_version', { ...typed['item_put']!, v: 2 }),
+        badEvent('unknown_type_bad_envelope', 'bad_request', { v: 1, type: 'rotation_started', device_id: dev }),
+        badEvent('unknown_field_on_defined_type', 'bad_request', { ...typed['item_put']!, note: 'x' }),
+        badEvent('field_of_another_type', 'bad_request', { ...typed['rekey']!, item_id: id('item/A') }),
+        badEvent('revision_on_sealed_applied', 'bad_request', { ...typed['sealed_applied']!, revision: 1 }),
+        badEvent('item_on_sealed_refused', 'bad_request', { ...typed['sealed_refused']!, item_id: id('item/A') }),
+        badEvent('subject_on_item_event', 'bad_request', { ...typed['item_delete']!, subject_device_id: bobLaptop.record.device_id }),
+        badEvent('empty_subject_list_on_device_add', 'bad_request', { ...typed['device_add']!, subject_device_ids: [] }),
+        badEvent('item_put_missing_revision', 'bad_request', without(typed['item_put']!, 'revision')),
+        badEvent('item_delete_missing_item_id', 'bad_request', without(typed['item_delete']!, 'item_id')),
+        badEvent('revision_zero', 'bad_request', { ...typed['conflict_settled']!, revision: 0 }),
+        badEvent('revision_fractional', 'bad_request', { ...typed['item_put']!, revision: 1.5 }),
+        badEvent('revision_above_safe_maximum', 'bad_request', { ...typed['item_put']!, revision: 2 ** 53 }),
+        badEvent('revision_is_string', 'bad_request', { ...typed['item_put']!, revision: '3' }),
+        badEvent('item_id_malformed', 'bad_request', { ...typed['profile_invalid']!, item_id: 'not-an-id' }),
+        badEvent('device_add_missing_subject', 'bad_request', without(typed['device_add']!, 'subject_device_id')),
+        badEvent('device_remove_subject_malformed', 'bad_request', { ...typed['device_remove']!, subject_device_id: '' }),
+        badEvent('member_add_missing_role', 'bad_request', without(typed['member_add']!, 'role')),
+        badEvent('member_add_unknown_role', 'bad_request', { ...typed['member_add']!, role: 'admin' }),
+        badEvent('member_add_without_devices', 'bad_request', { ...typed['member_add']!, subject_device_ids: [] }),
+        badEvent('member_add_devices_unsorted', 'bad_request', { ...typed['member_add']!, subject_device_ids: [...subjects].reverse() }),
+        badEvent('member_add_devices_repeated', 'bad_request', { ...typed['member_add']!, subject_device_ids: [subjects[0]!, subjects[0]!] }),
+        badEvent('member_add_device_malformed', 'bad_request', { ...typed['member_add']!, subject_device_ids: ['not-an-id'] }),
+        badEvent('member_add_devices_over_256', 'bad_request', { ...typed['member_add']!, subject_device_ids: Array.from({ length: 257 }, (_, i) => id(`device/${String(i).padStart(3, '0')}`)).sort() }),
+        badEvent('member_remove_missing_devices', 'bad_request', without(typed['member_remove']!, 'subject_device_ids')),
+        badEvent('member_remove_with_role', 'bad_request', { ...typed['member_remove']!, role: 'editor' }),
+        badEvent('role_set_missing_previous_role', 'bad_request', without(typed['role_set']!, 'previous_role')),
+        badEvent('previous_role_on_member_add', 'bad_request', { ...typed['member_add']!, previous_role: 'reader' }),
+        badEvent('account_empty', 'bad_request', { ...typed['role_set']!, account: '' }),
+        badEvent('account_over_256_units', 'bad_request', { ...typed['role_set']!, account: 'a'.repeat(257) }),
+        badEvent('provenance_missing_field', 'bad_request', without(typed['profile_provenance_invalid']!, 'field')),
+        badEvent('provenance_field_not_a_profile_key', 'bad_request', { ...typed['profile_provenance_invalid']!, field: 'value' }),
+        badEvent('field_on_profile_invalid', 'bad_request', { ...typed['profile_invalid']!, field: 'rotate_url' }),
+        badEvent('sealed_applied_missing_sealed_id', 'bad_request', without(typed['sealed_applied']!, 'sealed_id')),
+        badEvent('sealed_refused_missing_client_id', 'bad_request', without(typed['sealed_refused']!, 'client_id')),
+        badEvent('client_id_empty', 'bad_request', { ...typed['sealed_refused']!, client_id: '' }),
+        badEvent('client_id_over_256_bytes', 'bad_request', { ...typed['sealed_refused']!, client_id: 'c'.repeat(257) }),
+        badEvent('client_id_control_character', 'bad_request', { ...typed['sealed_applied']!, client_id: 'ci\nrunner' }),
+        badEvent('client_id_non_ascii', 'bad_request', { ...typed['mcp_call']!, client_id: 'ci-runner-\u00e9' }),
+        badEvent('mcp_call_unknown_tool', 'bad_request', { ...typed['mcp_call']!, tool: 'export' }),
+        badEvent('mcp_call_unknown_outcome', 'bad_request', { ...typed['mcp_call']!, outcome: 'expired' }),
+        badEvent('mcp_call_missing_outcome', 'bad_request', without(typed['mcp_call']!, 'outcome')),
+        badEvent('sealed_id_on_mcp_call', 'bad_request', { ...typed['mcp_call']!, sealed_id: id('sealed/1') }),
+        badEvent('tool_on_sealed_applied', 'bad_request', { ...typed['sealed_applied']!, tool: 'run' }),
       ],
     },
     invalid_checkpoints: [

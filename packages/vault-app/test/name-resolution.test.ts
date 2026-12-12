@@ -9,7 +9,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { openItem, randomId, type JsonObject, type SignedRecord } from '@ak-vault/protocol';
 import { FakeWorld } from './helpers/fake-world.js';
-import { Browser, byTestId, type Page } from './helpers/dashboard-page.js';
+import { Browser, answerJoin, byTestId, type Page } from './helpers/dashboard-page.js';
 
 const SENTINEL = 'sentinel-value-2c9e71d4a8';
 const NFC = 'café-api-key';
@@ -35,10 +35,8 @@ function puts(world: FakeWorld): number {
 async function enrollWithout(world: FakeWorld, omitEpochs: number[]): Promise<{ b: Browser; page: Page }> {
   const b = new Browser(world);
   const page = await b.signIn();
-  const joinCode = byTestId(page.root, 'join-code').textContent!;
-  const offer = world.offerFor(joinCode);
-  await page.controller.submitOffer(offer.code);
-  world.approve(joinCode, offer.nonceI, { omitEpochs });
+  await answerJoin(world, page);
+  world.approve2({ omitEpochs });
   await page.controller.checkApproval();
   expect(page.controller.current().kind).toBe('vault');
   return { b, page };

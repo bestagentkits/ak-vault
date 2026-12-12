@@ -16,7 +16,7 @@ import {
 } from '@ak-vault/protocol';
 import { parseAppConfig } from '../src/config.js';
 import { deviceKx, deviceSigner, generateDeviceKeys, isDeviceKeyMaterial, signPubB64 } from '../src/keys/webcrypto-device-keys.js';
-import { decideAdvance, isWitnessedFork, memoryDeviceStore, mergeWitnessed, type StoredDevice, type WitnessedState } from '../src/keys/device-store.js';
+import { decideAccept, decideAdvance, decideUpgrade, isWitnessedFork, type Enrollment, memoryDeviceStore, mergeWitnessed, type StoredDevice, type WitnessedState } from '../src/keys/device-store.js';
 import { beginSignIn, parseAuthServerMetadata, pkceChallenge } from '../src/oauth/pkce-client.js';
 import { validItemName } from '../src/sync/item-names.js';
 import { nextMeta } from '../src/sync/write-ops.js';
@@ -93,11 +93,51 @@ describe('device keys', () => {
   it('survive the store as keys, and a tampered entry reads as absent', async () => {
     const store = memoryDeviceStore();
     const keys = await generateDeviceKeys();
-    await store.put({ v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), enrollment: null });
+    await store.put({ v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), joinForm: 'akj2', attempts: 0, enrollment: null });
     expect((await store.get('a'))!.keys.signKey.extractable).toBe(false);
     expect(await store.get('b')).toBeNull();
     store.entries.set('a', { ...store.entries.get('a')!, keys: { ...keys, signKey: 'raw' as unknown as CryptoKey } });
     expect(await store.get('a')).toBeNull();
+  });
+
+  it('read an entry stored before committed codes as the uncommitted form with no attempts, and refuse an unknown form', async () => {
+    const store = memoryDeviceStore();
+    const keys = await generateDeviceKeys();
+    store.entries.set('a', { v: 1, account: 'a', keys, label: 'x', nonceJ: b64encode(randomBytes(16)), enrollment: null } as unknown as StoredDevice);
+    expect(await store.get('a')).toMatchObject({ joinForm: 'akj1', attempts: 0 });
+    store.entries.set('a', { ...store.entries.get('a')!, joinForm: 'akj3' as never });
+    expect(await store.get('a')).toBeNull();
+    store.entries.set('a', { ...store.entries.get('a')!, joinForm: 'akj2', attempts: -1 });
+    expect(await store.get('a')).toBeNull();
+  });
+
+  it('accept an offer only for the same join with none yet and attempts left, counting from the stored value', async () => {
+    const keys = await generateDeviceKeys();
+    const other = await generateDeviceKeys();
+    const base: StoredDevice = { v: 1, account: 'a', keys, label: 'x', nonceJ: 'n1', joinForm: 'akj2', attempts: 1, enrollment: null };
+    const enrollment = { vaultId: 'v' } as Enrollment;
+    // Another tab raised the count since this one read the entry: the raise stands.
+    expect(decideAccept({ ...base, attempts: 2 }, base, enrollment, 3)).toEqual({ outcome: 'saved', write: { ...base, attempts: 3, enrollment } });
+    expect(decideAccept(null, base, enrollment, 3).outcome).toBe('stale');
+    expect(decideAccept({ ...base, enrollment }, base, enrollment, 3)).toEqual({ outcome: 'stale', write: null });
+    expect(decideAccept({ ...base, nonceJ: 'n2' }, base, enrollment, 3).outcome).toBe('stale');
+    expect(decideAccept({ ...base, joinForm: 'akj1' }, base, enrollment, 3).outcome).toBe('stale');
+    expect(decideAccept({ ...base, keys: other }, base, enrollment, 3).outcome).toBe('stale');
+    expect(decideAccept({ ...base, attempts: 3 }, base, enrollment, 3).outcome).toBe('stale');
+  });
+
+  it('move only a never-enrolled entry stored before committed codes to akj2 with the fresh nonce', async () => {
+    const keys = await generateDeviceKeys();
+    const legacy = { v: 1, account: 'a', keys, label: 'x', nonceJ: 'old', enrollment: null };
+    expect(decideUpgrade(legacy, 'a', 'fresh')).toMatchObject({ joinForm: 'akj2', nonceJ: 'fresh', attempts: 0, keys });
+    expect(decideUpgrade({ ...legacy, joinForm: 'akj1', attempts: 0 }, 'a', 'fresh')).toBeNull();
+    expect(decideUpgrade({ ...legacy, joinForm: 'akj2', attempts: 0 }, 'a', 'fresh')).toBeNull();
+    expect(decideUpgrade(legacy, 'b', 'fresh')).toBeNull();
+    expect(decideUpgrade(null, 'a', 'fresh')).toBeNull();
+    const store = memoryDeviceStore();
+    store.entries.set('a', legacy as unknown as StoredDevice);
+    expect(await store.upgrade('a', 'fresh')).toMatchObject({ joinForm: 'akj2', nonceJ: 'fresh' });
+    expect(await store.upgrade('a', 'later')).toMatchObject({ joinForm: 'akj2', nonceJ: 'fresh' });
   });
 });
 
@@ -146,7 +186,7 @@ describe('sync position compare-and-save', () => {
   async function enrolled(witnessed: WitnessedState | null): Promise<StoredDevice> {
     const keys = await generateDeviceKeys();
     const enrollment = { origin: ORIGIN, vaultId: 'v', initiator: 'i', nonceI: 'ni', trustAnchor: 't', offerCheckpoint: null as never, sas: '123456', confirmed: true, witnessed };
-    return { v: 1, account: 'a', keys, label: 'x', nonceJ: 'nj', enrollment };
+    return { v: 1, account: 'a', keys, label: 'x', nonceJ: 'nj', joinForm: 'akj2', attempts: 0, enrollment };
   }
   const withPosition = (d: StoredDevice, w: WitnessedState): StoredDevice => ({ ...d, enrollment: { ...d.enrollment!, witnessed: w } });
 
