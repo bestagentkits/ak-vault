@@ -80,8 +80,8 @@ Deploy workflow tags every version it creates with the first 12 characters of it
 commit (`Tag`) and names the full commit SHA in `Message`
 (`commit <sha> (Deploy run <run id>)`). A version without them either comes from a
 secret or settings change (`wrangler secret put` or `secret delete`; `Source` is
-`Secret Change`), which copies the code of the version live at the time but not its
-annotations, or predates that change. For a secret change, run
+`Secret Change`), which copies the code of the version live at the time and may not
+copy its annotations, or predates that change. For a secret change, run
 `pnpm --filter <worker package> exec wrangler versions list --env staging` and take
 the commit from the newest tagged version created before it. Otherwise match its
 version ID against the latest successful Deploy run's Deploy step log
@@ -146,20 +146,21 @@ echoing them, and only after `pnpm install` (as CI does).
    emergency deploy carries the same tag (step 4). A rollback keeps the annotations of
    the version it targets, so it still maps to that version's commit;
    `pnpm exec wrangler versions list --env=""` shows the tag and message of the
-   recent versions. Resolve the tag with `git rev-parse <tag>^{commit}` and check it
-   matches the message when there is one. A version without a tag comes from a
-   secret or settings change (`wrangler secret put` or `secret delete`; its `Source`
-   is `Secret Change`), which copies the code of the version live at the time but not
-   its annotations, or predates this annotation. For a secret change, take the commit
+   recent versions. Resolve the 12-character `Tag` value (a commit prefix, not a git tag) with
+   `git rev-parse <worker-tag>^{commit}` and check it matches the message when there
+   is one. A version without a tag comes from a secret or settings change
+   (`wrangler secret put` or `secret delete`; its `Source` is `Secret Change`), which
+   copies the code of the version live at the time and may not copy its annotations,
+   or predates this annotation. For a secret change, take the commit
    from the newest tagged version created before it in `versions list` (it shows the
    10 most recent versions). For an older version, match its version ID against the
    Deploy step log ("Current Version ID") of the latest Deploy run whose `production`
-   job succeeded. If none of these maps the
-   live version to exactly one commit, stop: do not deploy a commit you cannot match
-   to the live version; escalate on the incident issue. Otherwise check that commit
-   out clean and run `pnpm install --frozen-lockfile`. Deploying it keeps the code
-   and every other var unchanged: without `--keep-vars`, Wrangler replaces all vars with the
-   checked-out config plus `--var`.
+   job succeeded. If none of these maps the live version to exactly one commit, stop:
+   do not deploy a commit you cannot match to the live version; escalate on the
+   incident issue. Otherwise check that commit out clean and run
+   `pnpm install --frozen-lockfile`. Deploying it keeps the code and every other var
+   unchanged: without `--keep-vars`, Wrangler replaces all vars with the checked-out
+   config plus `--var`.
 4. From `worker/` in that checkout, deploy, targeting production explicitly
    (`--env=""` selects the top-level Wrangler config, which is production):
 
