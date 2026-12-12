@@ -1,6 +1,8 @@
 # Publishes a GitHub release for each go/vX.Y.Z module tag. A pushed tag releases
 # itself; a manual run releases one named tag, or every go/vX.Y.Z tag that has no
-# release yet (the backfill). Only tags whose commit is on main are released.
+# release yet (the backfill). Only tags whose commit is on main are released:
+# main accepts only pull requests with green required CI, so "on main" stands in
+# for "reviewed and green". Every go/vX.Y.Z tag is treated as CLI-facing.
 # Releases are pre-releases while sync is not GA (docs/status.md). Uses only the
 # built-in token; no third-party actions.
 name: Release Go module
@@ -15,8 +17,7 @@ on:
         required: false
         default: ''
 
-permissions:
-  contents: write
+permissions: {}
 
 concurrency:
   group: release-go
@@ -27,6 +28,8 @@ jobs:
     name: Publish releases
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
