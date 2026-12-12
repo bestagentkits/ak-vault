@@ -460,7 +460,7 @@ export class VaultDurableObject extends DurableObject<Env> {
         return req.writeRequestId === undefined && req.inputRequestId === undefined ? put() : completeWithItemPut(this.sql, req, req.itemId!, body, put);
       }
       case 'sealkey.put':
-        return putSealKey(this.sql, auth.state, req.claims.did, this.membership.chain(), body);
+        return putSealKey(this.sql, this.membership, req.claims.did, body);
       case 'sealed.ack':
         return ackSealedOp(this.sql, req, body);
       case 'writereq.close':
