@@ -99,6 +99,9 @@ export class VaultDurableObject extends DurableObject<Env> {
       applyVaultSchema(this.sql);
       // Vaults that stored records before change-log heads existed get them once, in log order.
       ctx.storage.transactionSync(() => backfillLogHeads(this.sql));
+      // Vaults without usable membership resume facts get them once, outside any request
+      // transaction, so a refused append never replays the chain (see MembershipStore).
+      ctx.storage.transactionSync(() => this.membership.backfillResumeFacts());
     }
   }
 
@@ -447,7 +450,7 @@ export class VaultDurableObject extends DurableObject<Env> {
     const body = auth.body!;
     switch (req.op) {
       case 'genesis':
-        return handleGenesis(this.sql, this.membership, body, auth.state);
+        return handleGenesis(this.sql, this.membership, body, auth.next!);
       case 'membership.post':
         return handleMembershipPost(this.sql, this.membership, req.vaultId, body, auth.next ?? this.membership.verifyAppend(body['event']), {
           refuseLegacyRoleSet: refuseLegacyRoleSet(this.env),

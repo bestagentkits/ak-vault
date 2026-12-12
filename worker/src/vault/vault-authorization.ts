@@ -39,7 +39,7 @@
  * recovery material, even on an owner-role device. It may only store the first
  * bundle of a vault that has none (the genesis seal).
  */
-import { b64decodeLength, deviceIdFromSignPub, parseMembershipEvent, type DeviceRecord, type JsonObject, type MembershipState } from '@ak-vault/protocol';
+import { b64decodeLength, deviceIdFromSignPub, parseMembershipEvent, type DeviceRecord, type JsonObject, type MembershipResumePoint, type MembershipState } from '@ak-vault/protocol';
 import type { Scope } from '../auth/jwt-verify.js';
 import { ApiError } from '../http/errors.js';
 import { MembershipStore } from './membership-store.js';
@@ -126,8 +126,8 @@ export interface Authorized {
   device: DeviceRecord | null;
   /** Parsed body for mutations. */
   body: JsonObject | null;
-  /** Verified next membership state (recovery enrollment only; computed during auth). */
-  next?: MembershipState;
+  /** Verified next membership point (genesis and recovery enrollment; computed during auth). */
+  next?: MembershipResumePoint;
 }
 
 /**
@@ -143,13 +143,14 @@ function authorizeGenesis(req: VaultRequest, sql: SqlStorage | null): Authorized
   refuseBrowserSession(req);
   const body = parseBodyObject(req.body);
   requireKeys(body, ['event'], ['wraps']);
-  const state = MembershipStore.verifyGenesis(body['event'], req.vaultId);
+  const next = MembershipStore.verifyGenesis(body['event'], req.vaultId);
+  const state = next.state;
   const author = parseMembershipEvent(body['event']).author;
   if (author !== req.claims.did || state.owner_account !== req.claims.sub) throw new ApiError('forbidden');
   const device = state.devices.find((d) => d.device_id === author)!;
   verifyRequestProof(sql, req, device.sign_pub);
   requireScope(req.claims.scope, WRITE);
-  return { state, device, body };
+  return { state, device, body, next };
 }
 
 function authorizeMembershipPost(req: VaultRequest, sql: SqlStorage, store: MembershipStore): Authorized {
@@ -172,7 +173,7 @@ function authorizeMembershipPost(req: VaultRequest, sql: SqlStorage, store: Memb
   const event = parseMembershipEvent(body['event']);
   if (event.type !== 'device_add' || event.author !== state.recovery_author) throw new ApiError('forbidden');
   const next = store.verifyAppend(body['event']);
-  const device = next.devices.find((d) => d.device_id === req.claims.did);
+  const device = next.state.devices.find((d) => d.device_id === req.claims.did);
   if (!device || device.account !== req.claims.sub) throw new ApiError('forbidden');
   verifyRequestProof(sql, req, device.sign_pub);
   requireScope(req.claims.scope, WRITE);

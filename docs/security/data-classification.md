@@ -37,7 +37,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Revisions, `base_revision`, change-log sequence and heads (hashes of stored record digests), cursors | CAS, incremental pull and removal fences |
 | Tombstone flag | Refusing resurrection |
 | `key_epoch`, `membership_epoch`, `rekey_required` | Refusing stale-epoch writes |
-| Membership log in clear (signed): accounts, device IDs, device public keys, roles, device kind, `needs_rotate` item IDs, `device_remove.reason`, recovery signing public keys, removal and `role_set` `log_fence` positions and `log_head` values, `wraps_digest` values | Enforcing membership and roles; the recovery identity may read it |
+| Membership log in clear (signed): accounts, device IDs, device public keys, roles, device kind, `needs_rotate` item IDs, `device_remove.reason`, recovery signing public keys, removal and `role_set` `log_fence` positions and `log_head` values, `wraps_digest` values; the state derived from it and its resume facts (recovery author IDs, whether a fenced `role_set` exists), cached beside it | Enforcing membership and roles; the recovery identity may read it; verifying an append without replaying the log |
 | Wrap headers: recipient device ID, ephemeral public key, Argon2id salt and `t`/`m`/`p`; which membership event each device wrap set belongs to (kept after its recipients are removed) | Delivering the right wrap to each device and serving each signed set whole |
 | Checkpoint fields (sequences, digests, author, timestamp) | Relayed to devices for anti-rollback |
 | Attested appender of each audit entry: the `device_id` of the device whose authenticated request appended it ([spec §7](../protocol/v1/spec.md#7-encrypted-audit-stream)), and the count of entries per `machine` device | Returned with the entry so readers can flag an entry that names another device or a machine's non-read event; enforcing `machine_audit_entries_per_device` |
@@ -138,7 +138,9 @@ vault. IndexedDB is readable by script running in the page, which is why the
   with are secrets. Its bookmarks go on the incident issue, not into logs.
 - Allowed fields: route template, status, stable error code, vault ID, device ID,
   latency, sizes; for MCP and the relay also tool name, `client_id`, relay close code
-  and outcome. Item IDs appear only where the request path already carries them.
+  and outcome; for a membership append verified by full replay, the stable code
+  `membership_resume_fallback` and its reason (`missing`, `stale`, `invalid`) and
+  nothing else. Item IDs appear only where the request path already carries them.
 - Client IPs are not written to application logs. If a rate limiter keys on them,
   they stay inside its counters.
 - Cloudflare platform invocation logs are disabled
