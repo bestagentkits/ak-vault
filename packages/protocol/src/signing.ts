@@ -26,6 +26,10 @@ export const SIGN_CONTEXT = {
   approvalDecision: 'akv1/approval-decision',
   leaseRequest: 'akv1/lease-request',
   leaseGrant: 'akv1/lease-grant',
+  invite: 'akv1/invite',
+  inviteOffer: 'akv1/invite-offer',
+  inviteAccept: 'akv1/invite-accept',
+  inviteCancel: 'akv1/invite-cancel',
 } as const;
 export type SignContext = (typeof SIGN_CONTEXT)[keyof typeof SIGN_CONTEXT];
 
