@@ -6,8 +6,8 @@
 > [#236](https://github.com/bestagentkits/ak-vault/issues/236) asks for: nobody has yet
 > followed it to a working two-device sync on a fresh account, and the CLI side relies on
 > settings meant for development. **Standalone mode** (the Worker issues its own tokens, no
-> account system) is proposed in ADR 0008 D3 and is **not covered here**; it does not
-> exist yet. Sync itself is pre-release ([status](../status.md)); do not keep production
+> account system) is accepted in ADR 0008 D3 but is **not covered here**; it is being
+> built and is not usable yet. Sync itself is pre-release ([status](../status.md)); do not keep production
 > credentials in a self-hosted vault.
 
 ## Who this is for
@@ -66,7 +66,7 @@ You need Node 22+, pnpm, a Cloudflare account and a hostname in a zone on that a
      | `VAULT_SYNC_ENABLED` | `"true"` to serve sync; anything else is the kill switch |
      | `VAULT_ISSUER` | your issuer's exact `iss` |
      | `VAULT_AUDIENCE` | your Worker's own origin, for example `https://vault.example.com` |
-     | `VAULT_JWKS_URL` | your issuer's `https://` JWKS URL |
+     | `VAULT_JWKS_URL` | your issuer's `https://` JWKS URL (or use `VAULT_JWKS_JSON`, below) |
      | `VAULT_REFUSE_LEGACY_ROLE_SET` | `"true"` (fail closed; see the comment in the upstream file and the note below) |
 
      With `VAULT_REFUSE_LEGACY_ROLE_SET` set to `"true"`, the Worker refuses every new
@@ -82,7 +82,26 @@ You need Node 22+, pnpm, a Cloudflare account and a hostname in a zone on that a
      Leave `VAULT_REMOTE_ACCESS_ENABLED`, `VAULT_INPUT_REQUESTS_ENABLED` and
      `VAULT_LEASES_ENABLED` unset: the dashboard, remote MCP, input requests and leases
      need your issuer to be an OAuth authorization server, which this guide does not
-     cover. `VAULT_JWKS_JSON` is documented for tests only.
+     cover.
+
+     **Inline keys instead of a JWKS URL.** You may set `VAULT_JWKS_JSON` instead of
+     `VAULT_JWKS_URL` (owner decision on
+     [#236](https://github.com/bestagentkits/ak-vault/issues/236)): a JWKS `{"keys":[…]}`
+     holding your issuer's **public** P-256 keys, each with `kty` `EC`,
+     `crv` `P-256`, a non-empty `kid`, `x` and `y`, and optionally `alg` `ES256` and
+     `use` `sig` ([`worker/src/auth/jwks.ts`](../../worker/src/auth/jwks.ts)). Either form
+     works in `vars`: a JSON object (`"VAULT_JWKS_JSON": {"keys": […]}`, which Wrangler
+     passes to the Worker already parsed) or an escaped JSON string
+     (`"VAULT_JWKS_JSON": "{\"keys\":[…]}"`). The Worker then makes no outbound fetch for
+     keys. It takes precedence over `VAULT_JWKS_URL`
+     when both are set. Fail closed: malformed JSON refuses every token with `503`, and a
+     key that does not meet those rules is skipped, so a token naming it is refused.
+     Never put a private key (a JWK with `d`) there; the Worker ignores such a key, and
+     `vars` are visible to anyone who can read the Worker's settings. The cost is that
+     **every key rotation is a redeploy**: deploy with the new public key added next to
+     the old one, only then let your issuer sign with the new key, and once the old key's
+     tokens have expired deploy again without it. A compromised issuer key stays trusted
+     until you redeploy without it.
 4. Set the revocation webhook secret, which your issuer shares, without echoing it:
    generate at least 32 random bytes into a `0600` file outside the repository and pipe
    that file into `wrangler secret put REVOCATION_WEBHOOK_SECRET -c wrangler.self-host.jsonc`.
@@ -120,6 +139,9 @@ own Worker and config file:
   bindings or migrations in `worker/wrangler.jsonc`, run the checks and deploy. Clients
   refuse a server that does not speak their protocol, so upgrade the Worker before or
   with the CLI.
+- **Issuer key rotation.** With `VAULT_JWKS_URL` the Worker picks up new keys within
+  5 minutes (sooner for an unknown `kid`). With `VAULT_JWKS_JSON` it is the two-deploy
+  rotation described in step 3.
 - **Revocation.** Your issuer is the revocation source; see
   [revocation registry capacity](./runbooks.md#revocation-registry-capacity-alert) for
   what the registry holds.
