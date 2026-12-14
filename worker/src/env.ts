@@ -46,7 +46,11 @@ export interface Env {
   VAULT_AUDIENCE: string;
   /** JWKS endpoint; used when `VAULT_JWKS_JSON` is unset. */
   VAULT_JWKS_URL?: string;
-  /** Inline public JWKS (integration tests only). Takes precedence over the URL. */
+  /**
+   * Inline public JWKS. Takes precedence over the URL. Used by tests and allowed for
+   * self-hosters (ADR 0008, docs/operations/self-host.md): every key rotation is then a
+   * redeploy. AgentKit's own deployments use `VAULT_JWKS_URL`.
+   */
   VAULT_JWKS_JSON?: string;
   /** HMAC key for the revocation webhook (secret, never in config). */
   REVOCATION_WEBHOOK_SECRET?: string;

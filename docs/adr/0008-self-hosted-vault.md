@@ -1,9 +1,13 @@
 # ADR 0008: Self-hosted vault
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Proposed:** 2026-12-12, drafted by an agent on the owner's request
   ([#236](https://github.com/bestagentkits/ak-vault/issues/236)).
-- **Amends:** nothing in force today. On acceptance and implementation, standalone mode
+- **Accepted:** 2026-12-14, owner decision given in chat and recorded on
+  [#236](https://github.com/bestagentkits/ak-vault/issues/236) by an agent on the owner's
+  behalf. This is an owner decision, not a review. The answers to the open questions are
+  in [Owner decisions](#owner-decisions-2026-12-14).
+- **Amends:** nothing in force today. On implementation, standalone mode
   ([D3](#decision)) **widens** the new-endpoint row of the [REVIEW.md](../../REVIEW.md)
   hard rejection criteria, the remote-access route list in
   [AGENTS.md](../../AGENTS.md#security-rules-non-negotiable) and the session kinds of
@@ -12,22 +16,22 @@
   changes no wire behavior.
 - **Tracking:** [#236](https://github.com/bestagentkits/ak-vault/issues/236); cost and
   pricing [#63](https://github.com/bestagentkits/ak-vault/issues/63); release gates
-  [#8](https://github.com/bestagentkits/ak-vault/issues/8). The CLI half (server pinning)
-  needs an agentkit issue, opened once the owner accepts the command shape in D5.
+  [#8](https://github.com/bestagentkits/ak-vault/issues/8). The CLI half (server pinning,
+  `ak secrets server set|show|reset`) needs an agentkit issue.
 - **Wire contract:** none yet. The [protocol v1 spec](../protocol/v1/spec.md) stays
   unchanged until the implementation issues land; no route, flag or document named
   under D3 exists.
 - **Rollout:** D2 is usable today as a preview through the
-  [self-host guide](../operations/self-host.md). D3 is built only after the owner accepts
-  this ADR, behind a new flag, staging first.
+  [self-host guide](../operations/self-host.md). D3 is built now that this ADR is
+  accepted, behind a new flag that is off by default, staging first.
 
 ## Context
 
 The Worker trusts exactly one token issuer, read from configuration
 ([`worker/src/env.ts`](../../worker/src/env.ts)): `VAULT_ISSUER` (exact `iss`),
 `VAULT_AUDIENCE` (exact `aud`, the deployment's own origin), and the issuer's public
-keys from `VAULT_JWKS_URL` (an `https://` URL, redirects refused) or, in tests,
-`VAULT_JWKS_JSON`. Production and staging point these at ak-web. A person who wants to
+keys from `VAULT_JWKS_URL` (an `https://` URL, redirects refused) or, inline,
+`VAULT_JWKS_JSON` (then documented for tests only). Production and staging point these at ak-web. A person who wants to
 run their own vault on their own Cloudflare account has two gaps:
 
 1. **No issuer.** ak-web mints vault tokens only for its own deployments' audiences, so a
@@ -86,7 +90,7 @@ OAuth authorization server.
    authorization server those routes name. D2 is supported as a **preview** for
    operators who already run such an issuer; the guide says so plainly.
 3. **D3: Standalone issuer mode, with no account system.** For a person with no issuer,
-   the Worker issues its own tokens. Proposed shape, to be written into the spec by the
+   the Worker issues its own tokens. Accepted shape, written into the spec by the
    implementation issue:
    - **Flag.** `VAULT_ISSUER_MODE`: exactly `standalone` selects it; anything else,
      or unset, is external mode (fail closed: standalone routes answer `404`). In
@@ -122,8 +126,8 @@ OAuth authorization server.
      sends ak-web (`sign_pub`, `scope`, `ts`, `sig` under `akv1/vault-token-request`, with
      the session ID replaced by the enrolment ID). The Worker mints only **short-lived**
      tokens (`exp - iat` at most 120 s) with `did = kid(sign_pub)`, `sid` = the enrolment
-     ID, and `session_kind` `machine` for machine keys and a new human kind for human
-     keys (see the open questions). Because every token is short-lived, revocation is
+     ID, and `session_kind` `machine` for machine keys and the new human kind
+     `owner_key` for human keys ([owner decisions](#owner-decisions-2026-12-14)). Because every token is short-lived, revocation is
      enforced at mint time and the existing short-lived-token rule of §9 item 3 applies
      unchanged; the revocation webhook is not used.
    - **Revocation source.** An owner-signed `akv1/issuer-revoke` document removes an
@@ -164,8 +168,8 @@ OAuth authorization server.
    apart from `AGENTKIT_REGISTRY_URL` so a self-hosted vault does not move sign-in or
    kit installs. The issue proposes `ak secrets remote set <url>`, but
    `ak secrets remote` already names the relay commands (`remote login`, `remote run`)
-   in agentkit, so this ADR proposes **`ak secrets server set <origin>`**,
-   **`server show`** and **`server reset`**. `set` fetches `/v1/meta`, shows the origin,
+   in agentkit, so the CLI uses **`ak secrets server set <origin>`**,
+   **`server show`** and **`server reset`** (accepted by the owner on 2026-12-14). `set` fetches `/v1/meta`, shows the origin,
    issuer and mode, and records them only on the person's explicit confirmation (never
    from a join code, offer or other input); after that every token's `iss` and every
    meta answer must match the pin, or the client refuses. A vault enabled against one
@@ -257,18 +261,25 @@ request, not here. What changes:
 4. Docker e2e against a standalone Worker; Free-plan CPU measurement; guide extended to
    standalone mode; website link (ak-web issue).
 
-## Open questions for the owner
+## Owner decisions (2026-12-14)
 
-- Accept the split: D2 documented now as a preview, D3 built only after acceptance?
-- Standalone human sessions: a new `session_kind` (proposed name `owner_key`) with the
-  recovery rights `email_otp` has today, or reuse `email_otp` for the bootstrap key? A
-  new kind is honest about how the session signed in but widens the §9 set.
-- The CLI command name: `ak secrets server set|show|reset` (proposed, because
-  `ak secrets remote` is taken), or another name?
-- One account per standalone deployment in v1, or multi-account from the start (needs
-  invitations, ADR 0003)?
-- May a self-hoster use `VAULT_JWKS_JSON` (inline public keys, no outbound fetch,
-  documented today as tests-only) in production, at the cost of a redeploy for every
-  key rotation?
-- Does the website say "self-hosting is supported" once D2's guide lands, or only after
-  D3 and the e2e run pass?
+The owner answered the open questions of the proposal in chat on 2026-12-14, accepting
+the proposal as written; an agent recorded the answers on
+[#236](https://github.com/bestagentkits/ak-vault/issues/236) on the owner's behalf.
+
+- **Split.** Accepted: D2 is documented now as a preview, and D3 is built now that the
+  ADR is accepted.
+- **Standalone human sessions.** A new `session_kind`, **`owner_key`**, carries the
+  recovery rights `email_otp` has today (the recovery-identity path of spec §3.5 and the
+  recovery operations of §9 item 4). `email_otp` is not reused: the kind says how the
+  session signed in.
+- **CLI name.** `ak secrets server set|show|reset`. The CLI lives in agentkit and is out
+  of this repository's scope.
+- **Accounts.** One account per standalone deployment in v1. Multi-account standalone
+  waits for invitations ([ADR 0003](./0003-owner-signed-member-invitations.md)).
+- **`VAULT_JWKS_JSON` in production.** Allowed for self-hosters in external-issuer mode,
+  documented with its cost: every issuer key rotation needs a redeploy that adds the new
+  public key before the issuer signs with it, and a second one that removes the old key.
+  AgentKit's own production and staging keep fetching their keys from `VAULT_JWKS_URL`.
+- **Website.** Says "self-hosting is supported" only after D3 and the self-host e2e
+  pass, not when D2's guide lands.
