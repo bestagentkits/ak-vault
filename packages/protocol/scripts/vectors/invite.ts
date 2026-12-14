@@ -33,6 +33,7 @@ import {
   verifyInviteReveal,
   verifyMembershipChain,
   type InviteApprovalEvent,
+  type JsonObject,
   type InviteApprovalState,
   type InviteCode,
   type InviteJoinView,
@@ -43,8 +44,9 @@ import {
   type UnsignedInvitation,
   type UnsignedInviteOffer,
 } from '../../src/index.js';
-import { aliceLaptop, alicePhone, b64, BASE_TS, bobLaptop, buildChain, by, device, expectCode, id, negative, seed, stranger, VAULT_PERSONAL, VAULT_SHARED } from './fixtures.js';
+import { aliceLaptop, alicePhone, aliceTablet, b64, BASE_TS, bobLaptop, buildChain, by, device, expectCode, id, negative, seed, stranger, VAULT_PERSONAL, VAULT_SHARED, type ChainStep } from './fixtures.js';
 import { personalChain, SHARED, sharedChain } from './membership.js';
+import { fenceAt } from './change-log.js';
 
 const ORIGIN = 'https://vault.example.com';
 const HOUR = 3_600_000;
@@ -201,19 +203,30 @@ export function inviteVectors(): Record<string, unknown> {
 
   // ---- after the member_add (joiner stage 2) ----
   const wraps = b64(seed('invite/wraps'));
-  const addStep = (record: object | object[], role: string) => ({ type: 'member_add' as const, ...by(alicePhone), body: { account: 'acct_dave', role, devices: Array.isArray(record) ? record : [record], wraps_digest: wraps } });
-  const extend = (step: ReturnType<typeof addStep>): MembershipEvent => buildChain(VAULT_SHARED, [...SHARED, step])[SHARED.length]!;
+  const addStep = (record: object | object[], role: string, author = alicePhone): ChainStep => ({ type: 'member_add', ...by(author), body: { account: 'acct_dave', role, devices: (Array.isArray(record) ? record : [record]) as JsonObject[], wraps_digest: wraps } });
+  // Each appended event extends the shared chain after the steps named in `after`.
+  const extend = (step: ChainStep, after: ChainStep[] = []): MembershipEvent => buildChain(VAULT_SHARED, [...SHARED, ...after, step])[SHARED.length + after.length]!;
+  const tabletAdd: ChainStep = { type: 'device_add', ...by(alicePhone), body: { device: aliceTablet.record as unknown as JsonObject, sas: b64(seed('invite/tablet-sas')), wraps_digest: wraps } };
+  const daveAdd = addStep(dave.record, 'editor');
+  const daveRemove: ChainStep = { type: 'member_remove', ...by(alicePhone), body: { account: 'acct_dave', ...fenceAt('shared', 7) } };
   const appended: Record<string, MembershipEvent> = {
-    invited: extend(addStep(dave.record, 'editor')),
+    invited: extend(daveAdd),
     invited_reader: extend(addStep(daveReader.record, 'reader')),
     invited_other_kx: extend(addStep(daveOtherKx, 'editor')),
     invited_two_devices: extend(addStep([dave.record, device('dave-phone', 'acct_dave', 'editor').record], 'editor')),
+    // Another current owner device (added just before) adds the revealed record.
+    owner_tablet_added: extend(tabletAdd),
+    invited_by_other_owner: extend(addStep(dave.record, 'editor', aliceTablet), [tabletAdd]),
+    // The removed owner device of the shared chain signs the add itself.
+    invited_by_removed_owner: extend(addStep(dave.record, 'editor', aliceLaptop)),
+    // The invited account is removed again after the add.
+    invited_then_removed: extend(daveRemove, [daveAdd]),
   };
-  const chainOf = (base: ChainName, take: number | null, append: string | null) => {
+  const chainOf = (base: ChainName, take: number | null, append: string[]) => {
     const events: unknown[] = (take === null ? chains[base] : chains[base].slice(0, take)) as unknown[];
-    return append === null ? events : [...events, appended[append]!];
+    return [...events, ...append.map((a) => appended[a]!)];
   };
-  const memberCase = (name: string, chain: { base: ChainName; take: number | null; append: string | null }, opts: { code?: string }, expect: string) => {
+  const memberCase = (name: string, chain: { base: ChainName; take: number | null; append: string[] }, opts: { code?: string }, expect: string) => {
     const c = { code_text: opts.code ?? codeText };
     const check = () => verifyInviteMembership(chainOf(chain.base, chain.take, chain.append), { code: parseInviteCode(c.code_text), offer: parseInviteOffer(offer), device: dave.record });
     let seq: number | null = null;
@@ -258,7 +271,7 @@ export function inviteVectors(): Record<string, unknown> {
       'offer = {"v":1,"vault_id","invite_id","initiator","nonce_i","commit","attempt" (1..a, a = ' + INVITE_MAX_OFFER_ATTEMPTS + '),"invitation","checkpoint","ts","sig"} under "akv1/invite-offer". invite_accept = {"v":1,"vault_id","invite_id","author","transcript_hash","joiner_record_hash","ts","sig"} under "akv1/invite-accept"; transcript_hash = b64(sha256(§3.5 SAS transcript)); joiner_record_hash = b64(sha256(cjson(device record))). ' +
       'cancel = {"v":1,"vault_id","invite_id","scope":"join"|"invitation","joiner_record_hash" (exactly when scope is join),"author","ts","sig"} under "akv1/invite-cancel". ' +
       'Round trips: signing each unsigned_* document (and each cancel without its sig) with inviter.sign_seed MUST give the signed one byte for byte; encoding code MUST give code_text and parsing it MUST give code back. sas: transcript, six digits and digest of the §3.5 transcript with initiator = inviter and joiner = the revealed record. ' +
-      'verify_invitation (state = verified head of chains[chain]; now null means no clock check), verify_reveal (owner device, state = chains.shared head), verify_offer (joiner, the parsed code_text, its commit, clock now, revealed), verify_accept (joiner, the parsed code plus sas_input), verify_cancel (state = chains.shared head) and membership (joiner stage 2: chain = chains[base] cut to take events when take is not null, then appended[append] when not null; offer is the top-level offer; device is the top-level reveal device) MUST pass when expect is ok and fail with expect otherwise; membership ok returns member_add_seq. ' +
+      'verify_invitation (state = verified head of chains[chain]; now null means no clock check), verify_reveal (owner device, state = chains.shared head), verify_offer (joiner, the parsed code_text, its commit, clock now, revealed), verify_accept (joiner, the parsed code plus sas_input), verify_cancel (state = chains.shared head) and membership (joiner stage 2: chain = chains[base] cut to take events when take is not null, then appended[name] for each name in append, in order; offer is the top-level offer; device is the top-level reveal device) MUST pass when expect is ok and fail with expect otherwise; membership ok returns member_add_seq. ' +
       'flows: replay each event through the inviter approval state from {"attempts":0,"wrong_entries":0,"live":null,"status":"open"}; each step MUST give expect (an action, or error with the code) and the state after the last step MUST equal final_state. A failed step leaves the state unchanged. status: deriving with the top-level invitation MUST give expect. ' +
       'invalid_*: parsing MUST fail with expect_error.',
     constants: { max_offer_attempts: INVITE_MAX_OFFER_ATTEMPTS, max_wrong_sas: 3, max_lifetime_ms: 72 * HOUR, skew_ms: 60_000 },
@@ -375,6 +388,7 @@ export function inviteVectors(): Record<string, unknown> {
       acceptCase('signed_by_other_key', signInviteAccept(acceptFields, stranger.signSecret), sas, 'invalid_signature'),
       acceptCase('other_invitation', signInviteAccept({ ...acceptFields, invite_id: id('invite/2') }, alicePhone.signSecret), sas, 'bad_request'),
       acceptCase('extra_key', { ...accept, extra: 1 }, sas, 'bad_request'),
+      acceptCase('version_2', { ...accept, v: 2 }, sas, 'unsupported_version'),
     ],
     verify_cancel: [
       cancelCase('ok_join', cancelJoin, 'ok'),
@@ -382,24 +396,29 @@ export function inviteVectors(): Record<string, unknown> {
       cancelCase('editor_author', signInviteCancel({ ...without(cancelInvitation as never, 'sig'), author: bobLaptop.record.device_id } as never, bobLaptop.signSecret), 'forbidden'),
       cancelCase('removed_owner_author', signInviteCancel({ ...without(cancelInvitation as never, 'sig'), author: aliceLaptop.record.device_id } as never, aliceLaptop.signSecret), 'forbidden'),
       cancelCase('signed_by_other_key', { ...cancelInvitation, sig: signInviteCancel(without(cancelInvitation as never, 'sig') as never, stranger.signSecret).sig }, 'invalid_signature'),
+      cancelCase('wrong_vault', signInviteCancel({ ...without(cancelInvitation as never, 'sig'), vault_id: VAULT_PERSONAL } as never, alicePhone.signSecret), 'bad_request'),
       cancelCase('tampered_scope', { ...without(cancelJoin as never, 'joiner_record_hash'), scope: 'invitation' }, 'invalid_signature'),
     ],
     invalid_cancel: [
       negative('join_without_record_hash', 'bad_request', { cancel: signRaw('akv1/invite-cancel', without(cancelJoinObj, 'joiner_record_hash')) }, () => parseInviteCancel(signRaw('akv1/invite-cancel', without(cancelJoinObj, 'joiner_record_hash')))),
       negative('invitation_with_record_hash', 'bad_request', { cancel: signRaw('akv1/invite-cancel', { ...cancelJoinObj, scope: 'invitation' }) }, () => parseInviteCancel(signRaw('akv1/invite-cancel', { ...cancelJoinObj, scope: 'invitation' }))),
       negative('unknown_scope', 'bad_request', { cancel: signRaw('akv1/invite-cancel', { ...cancelJoinObj, scope: 'offer' }) }, () => parseInviteCancel(signRaw('akv1/invite-cancel', { ...cancelJoinObj, scope: 'offer' }))),
+      negative('extra_key', 'bad_request', { cancel: { ...cancelJoin, extra: 1 } }, () => parseInviteCancel({ ...cancelJoin, extra: 1 })),
       negative('version_2', 'unsupported_version', { cancel: { ...cancelJoin, v: 2 } }, () => parseInviteCancel({ ...cancelJoin, v: 2 })),
     ],
     flows,
     status,
     membership: [
-      memberCase('ok', { base: 'shared', take: null, append: 'invited' }, {}, 'ok'),
-      memberCase('not_added', { base: 'shared', take: null, append: null }, {}, 'forbidden'),
-      memberCase('old_checkpoint', { base: 'shared', take: head.seq, append: null }, {}, 'rollback'),
-      memberCase('added_with_other_role', { base: 'shared', take: null, append: 'invited_reader' }, {}, 'forbidden'),
-      memberCase('added_with_other_kx_pub', { base: 'shared', take: null, append: 'invited_other_kx' }, {}, 'forbidden'),
-      memberCase('added_with_extra_device', { base: 'shared', take: null, append: 'invited_two_devices' }, {}, 'forbidden'),
-      memberCase('other_trust_anchor', { base: 'shared', take: null, append: 'invited' }, { code: otherAnchorCode }, 'forbidden'),
+      memberCase('ok', { base: 'shared', take: null, append: ['invited'] }, {}, 'ok'),
+      memberCase('not_added', { base: 'shared', take: null, append: [] }, {}, 'forbidden'),
+      memberCase('old_checkpoint', { base: 'shared', take: head.seq, append: [] }, {}, 'rollback'),
+      memberCase('added_with_other_role', { base: 'shared', take: null, append: ['invited_reader'] }, {}, 'forbidden'),
+      memberCase('added_with_other_kx_pub', { base: 'shared', take: null, append: ['invited_other_kx'] }, {}, 'forbidden'),
+      memberCase('added_with_extra_device', { base: 'shared', take: null, append: ['invited_two_devices'] }, {}, 'forbidden'),
+      memberCase('other_trust_anchor', { base: 'shared', take: null, append: ['invited'] }, { code: otherAnchorCode }, 'forbidden'),
+      memberCase('added_by_other_owner', { base: 'shared', take: null, append: ['owner_tablet_added', 'invited_by_other_owner'] }, {}, 'forbidden'),
+      memberCase('added_by_removed_owner', { base: 'shared', take: null, append: ['invited_by_removed_owner'] }, {}, 'forbidden'),
+      memberCase('device_removed_after_add', { base: 'shared', take: null, append: ['invited', 'invited_then_removed'] }, {}, 'forbidden'),
     ],
   };
 }

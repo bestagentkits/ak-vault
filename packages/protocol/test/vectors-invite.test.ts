@@ -19,6 +19,7 @@ import {
   parseInviteCode,
   parseInviteJoin,
   parseInviteOffer,
+  parseInviteReveal,
   sasCode,
   sasDigest,
   sasTranscript,
@@ -60,6 +61,7 @@ describe('invite.json', () => {
     expect(parseInviteCode(v.code_text)).toEqual(v.code);
     expect(inviteCommit(v.commit_input)).toBe(v.commit);
     expect(parseInviteJoin(v.join)).toEqual(v.join);
+    expect(parseInviteReveal(v.reveal)).toEqual(v.reveal);
     expect(parseInviteOffer(v.offer)).toEqual(v.offer);
     expect(inviteJoinerRecordHash(v.reveal.device)).toBe(v.joiner_record_hash);
     expect(parseInviteCancel(v.cancel_join)).toEqual(v.cancel_join);
@@ -116,7 +118,7 @@ describe('invite.json', () => {
   });
   it.each(named(v.membership))('membership %s', (_n, c) => {
     const base: unknown[] = v.chains[c.chain.base];
-    const events = [...(c.chain.take === null ? base : base.slice(0, c.chain.take)), ...(c.chain.append === null ? [] : [v.appended[c.chain.append]])];
+    const events = [...(c.chain.take === null ? base : base.slice(0, c.chain.take)), ...c.chain.append.map((name: string) => v.appended[name])];
     const check = () => verifyInviteMembership(events, { code: parseInviteCode(c.code_text), offer: parseInviteOffer(v.offer), device: v.reveal.device });
     if (c.expect === 'ok') expect(check()).toBe(c.member_add_seq);
     else expectCode(check, c.expect);

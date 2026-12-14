@@ -253,8 +253,12 @@ func checkInvite(t *testing.T, f *rec, n *counter) {
 			events = events[:ch.i64("take")]
 		}
 		events = append([]any{}, events...)
-		if ch.raw("append") != nil {
-			events = append(events, appendedEvents[ch.str("append")])
+		for _, name := range ch.list("append") {
+			ev, ok := appendedEvents[name.(string)]
+			if !ok {
+				t.Fatalf("%s: unknown appended event", c.path)
+			}
+			events = append(events, ev)
 		}
 		ch.done()
 		cc := mustOK(ParseInviteCode(c.str("code_text"), ""))(t, c.path+" code")

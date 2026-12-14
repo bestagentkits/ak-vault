@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Owner-signed member invitations (spec §3.15, ADR 0003). invitation = {\"v\":1,\"vault_id\",\"invite_id\",\"role\":\"editor\"|\"reader\",\"inviter\",\"iat\",\"exp\",\"secret_hash\",\"sig\"} signed under \"akv1/invite\"; secret_hash = b64(sha256(secret bytes)); 0 < exp - iat <= 72 h. code = \"aki1-\" || b64(cjson({\"v\":1,\"ctx\":\"agentkit/akv1-invite\",\"vault_origin\",\"vault_id\",\"invite_id\",\"role\",\"secret\",\"trust_anchor\",\"inviter_sign_pub\"})), parsed with the §3.8 rules (every failure bad_request except the code own v); with a configured origin, another origin is bad_request. join = {\"v\":1,\"vault_id\",\"invite_id\",\"secret\",\"commit\"} carries no device record, nonce or label; commit = b64(sha256(cjson({\"ctx\":\"akv1/invite-commit\",\"vault_id\",\"invite_id\",\"device\",\"nonce_j\",\"label\"}))). reveal = {\"v\":1,\"vault_id\",\"invite_id\",\"commit\",\"device\",\"nonce_j\",\"label\"}. offer = {\"v\":1,\"vault_id\",\"invite_id\",\"initiator\",\"nonce_i\",\"commit\",\"attempt\" (1..a, a = 5),\"invitation\",\"checkpoint\",\"ts\",\"sig\"} under \"akv1/invite-offer\". invite_accept = {\"v\":1,\"vault_id\",\"invite_id\",\"author\",\"transcript_hash\",\"joiner_record_hash\",\"ts\",\"sig\"} under \"akv1/invite-accept\"; transcript_hash = b64(sha256(§3.5 SAS transcript)); joiner_record_hash = b64(sha256(cjson(device record))). cancel = {\"v\":1,\"vault_id\",\"invite_id\",\"scope\":\"join\"|\"invitation\",\"joiner_record_hash\" (exactly when scope is join),\"author\",\"ts\",\"sig\"} under \"akv1/invite-cancel\". Round trips: signing each unsigned_* document (and each cancel without its sig) with inviter.sign_seed MUST give the signed one byte for byte; encoding code MUST give code_text and parsing it MUST give code back. sas: transcript, six digits and digest of the §3.5 transcript with initiator = inviter and joiner = the revealed record. verify_invitation (state = verified head of chains[chain]; now null means no clock check), verify_reveal (owner device, state = chains.shared head), verify_offer (joiner, the parsed code_text, its commit, clock now, revealed), verify_accept (joiner, the parsed code plus sas_input), verify_cancel (state = chains.shared head) and membership (joiner stage 2: chain = chains[base] cut to take events when take is not null, then appended[append] when not null; offer is the top-level offer; device is the top-level reveal device) MUST pass when expect is ok and fail with expect otherwise; membership ok returns member_add_seq. flows: replay each event through the inviter approval state from {\"attempts\":0,\"wrong_entries\":0,\"live\":null,\"status\":\"open\"}; each step MUST give expect (an action, or error with the code) and the state after the last step MUST equal final_state. A failed step leaves the state unchanged. status: deriving with the top-level invitation MUST give expect. invalid_*: parsing MUST fail with expect_error.",
+  "description": "Owner-signed member invitations (spec §3.15, ADR 0003). invitation = {\"v\":1,\"vault_id\",\"invite_id\",\"role\":\"editor\"|\"reader\",\"inviter\",\"iat\",\"exp\",\"secret_hash\",\"sig\"} signed under \"akv1/invite\"; secret_hash = b64(sha256(secret bytes)); 0 < exp - iat <= 72 h. code = \"aki1-\" || b64(cjson({\"v\":1,\"ctx\":\"agentkit/akv1-invite\",\"vault_origin\",\"vault_id\",\"invite_id\",\"role\",\"secret\",\"trust_anchor\",\"inviter_sign_pub\"})), parsed with the §3.8 rules (every failure bad_request except the code own v); with a configured origin, another origin is bad_request. join = {\"v\":1,\"vault_id\",\"invite_id\",\"secret\",\"commit\"} carries no device record, nonce or label; commit = b64(sha256(cjson({\"ctx\":\"akv1/invite-commit\",\"vault_id\",\"invite_id\",\"device\",\"nonce_j\",\"label\"}))). reveal = {\"v\":1,\"vault_id\",\"invite_id\",\"commit\",\"device\",\"nonce_j\",\"label\"}. offer = {\"v\":1,\"vault_id\",\"invite_id\",\"initiator\",\"nonce_i\",\"commit\",\"attempt\" (1..a, a = 5),\"invitation\",\"checkpoint\",\"ts\",\"sig\"} under \"akv1/invite-offer\". invite_accept = {\"v\":1,\"vault_id\",\"invite_id\",\"author\",\"transcript_hash\",\"joiner_record_hash\",\"ts\",\"sig\"} under \"akv1/invite-accept\"; transcript_hash = b64(sha256(§3.5 SAS transcript)); joiner_record_hash = b64(sha256(cjson(device record))). cancel = {\"v\":1,\"vault_id\",\"invite_id\",\"scope\":\"join\"|\"invitation\",\"joiner_record_hash\" (exactly when scope is join),\"author\",\"ts\",\"sig\"} under \"akv1/invite-cancel\". Round trips: signing each unsigned_* document (and each cancel without its sig) with inviter.sign_seed MUST give the signed one byte for byte; encoding code MUST give code_text and parsing it MUST give code back. sas: transcript, six digits and digest of the §3.5 transcript with initiator = inviter and joiner = the revealed record. verify_invitation (state = verified head of chains[chain]; now null means no clock check), verify_reveal (owner device, state = chains.shared head), verify_offer (joiner, the parsed code_text, its commit, clock now, revealed), verify_accept (joiner, the parsed code plus sas_input), verify_cancel (state = chains.shared head) and membership (joiner stage 2: chain = chains[base] cut to take events when take is not null, then appended[name] for each name in append, in order; offer is the top-level offer; device is the top-level reveal device) MUST pass when expect is ok and fail with expect otherwise; membership ok returns member_add_seq. flows: replay each event through the inviter approval state from {\"attempts\":0,\"wrong_entries\":0,\"live\":null,\"status\":\"open\"}; each step MUST give expect (an action, or error with the code) and the state after the last step MUST equal final_state. A failed step leaves the state unchanged. status: deriving with the top-level invitation MUST give expect. invalid_*: parsing MUST fail with expect_error.",
   "constants": {
     "max_offer_attempts": 5,
     "max_wrong_sas": 3,
@@ -685,6 +685,101 @@
         "wraps_digest": "t5Fcv8xrJKkRfNf8t1YCr07zBQKMDpoR7jISMBo03o0"
       },
       "sig": "pLaQ6Cqayq8_wY98Ko_OLSfCcsw-YnB1pEwlRlyX3Iy15iS80cjBh-9DBNpLz_KGVjqYZ5IPd_CDd-waBBY4Dw"
+    },
+    "owner_tablet_added": {
+      "v": 1,
+      "type": "device_add",
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "seq": 9,
+      "prev": "iEkvmWkCxO682cyP6VF9PFQKn_5nvG1QmvBdSBkK0yI",
+      "membership_epoch": 9,
+      "key_epoch": 3,
+      "ts": 1767226140000,
+      "author": "HuCy7tB5ixWPisxMZQdTTA",
+      "body": {
+        "device": {
+          "device_id": "Ba374UfSdmte3zNp_Inf0g",
+          "sign_pub": "gT_kh1uqFt_6Y_ezbPLxl4a-jmAL71zXkZS6minclVs",
+          "kx_pub": "N1ABDpM6ei4eJL_KsPsz10MbIMH1at-Q9QTaT9gFXCU",
+          "account": "acct_alice",
+          "role": "owner",
+          "kind": "human"
+        },
+        "sas": "cZgj-eaPw-sB6L6zYg-3f8rWTuZ9buQ31XkhJ5qtiTU",
+        "wraps_digest": "t5Fcv8xrJKkRfNf8t1YCr07zBQKMDpoR7jISMBo03o0"
+      },
+      "sig": "1B_gFZRAW3OCQjS7hJ-ZWtTz5_hvSktIMxivKSr6gqkRSG3LBVjESEU3sr33krdSnyG_4qOsxOywel9IcUT0BA"
+    },
+    "invited_by_other_owner": {
+      "v": 1,
+      "type": "member_add",
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "seq": 10,
+      "prev": "G0antLV7g1sbYe6qpKEyq_BG9iQ5sA2Aht26oq8Tarw",
+      "membership_epoch": 10,
+      "key_epoch": 3,
+      "ts": 1767226200000,
+      "author": "Ba374UfSdmte3zNp_Inf0g",
+      "body": {
+        "account": "acct_dave",
+        "role": "editor",
+        "devices": [
+          {
+            "device_id": "iBdmueZUhu1mb34WHdgz3A",
+            "sign_pub": "9qOk2h1n787lpKBTGVuZy5WgFZrYzW-Gfm84Bk9V9hU",
+            "kx_pub": "JgwSAcfa3IOecllbpYPNpZbyIehD1g2Ck4Gm4tw0XHw",
+            "account": "acct_dave",
+            "role": "editor",
+            "kind": "human"
+          }
+        ],
+        "wraps_digest": "t5Fcv8xrJKkRfNf8t1YCr07zBQKMDpoR7jISMBo03o0"
+      },
+      "sig": "cdvpPB1pTfTD6I7-gHXwhU8qsnwrCeZNcUY--G2HrDfeslYqIx90XjN4jT0qEH2d5ryyxKecnltJ1rpTkSxVAw"
+    },
+    "invited_by_removed_owner": {
+      "v": 1,
+      "type": "member_add",
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "seq": 9,
+      "prev": "iEkvmWkCxO682cyP6VF9PFQKn_5nvG1QmvBdSBkK0yI",
+      "membership_epoch": 9,
+      "key_epoch": 3,
+      "ts": 1767226140000,
+      "author": "mPcGN24XundmA61ifDsv_A",
+      "body": {
+        "account": "acct_dave",
+        "role": "editor",
+        "devices": [
+          {
+            "device_id": "iBdmueZUhu1mb34WHdgz3A",
+            "sign_pub": "9qOk2h1n787lpKBTGVuZy5WgFZrYzW-Gfm84Bk9V9hU",
+            "kx_pub": "JgwSAcfa3IOecllbpYPNpZbyIehD1g2Ck4Gm4tw0XHw",
+            "account": "acct_dave",
+            "role": "editor",
+            "kind": "human"
+          }
+        ],
+        "wraps_digest": "t5Fcv8xrJKkRfNf8t1YCr07zBQKMDpoR7jISMBo03o0"
+      },
+      "sig": "dybCH__OiugCb7760OremA3eRH9_wWDqaWfPn1THoD8AXtO2OOghU6p-jKq0pwQ4Ee0MEcMeAe5SosBCXQnIDA"
+    },
+    "invited_then_removed": {
+      "v": 1,
+      "type": "member_remove",
+      "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+      "seq": 10,
+      "prev": "KPmRUEoWNd26K9KPKcx0d03UxMsBGYzpzY8dDM3L_OA",
+      "membership_epoch": 10,
+      "key_epoch": 3,
+      "ts": 1767226200000,
+      "author": "HuCy7tB5ixWPisxMZQdTTA",
+      "body": {
+        "account": "acct_dave",
+        "log_fence": 7,
+        "log_head": "9RR-5LLcERH7-acDVn8xpiCLBdj-aw4cOWsxjbEcVec"
+      },
+      "sig": "DJnXFWWaXLikS_6vjeMfCQjXZf-ES2nDFay7rMLoSBlMwsziesy0q3awwkkuxtYYKtlKJXck01bBnquxQ1yYBQ"
     }
   },
   "verify_invitation": [
@@ -2604,6 +2699,34 @@
         "nonce_j": "LdGZgrgPdEQhyL-SAPCZSg"
       },
       "expect": "bad_request"
+    },
+    {
+      "name": "version_2",
+      "invite_accept": {
+        "v": 2,
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "invite_id": "At6d8vx0CkosEeAX-bImpw",
+        "author": "HuCy7tB5ixWPisxMZQdTTA",
+        "transcript_hash": "atxM7vaUykO8Y6wcZpFWWjySZRS-0CVlRximHOf9nQI",
+        "joiner_record_hash": "PBdVWTjffSt7x68Q5LilYpyMC1HlQGf4iZyePvMZKr8",
+        "ts": 1767262020000,
+        "sig": "opwbdNCG5Wm0TAbjd9XF7l2aduStvp6mrHTpQym9xPeRTAzKX3TtxaLFEIuqswog6lav8wWe7dkXCMqlTSGYAg"
+      },
+      "sas_input": {
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "initiator": "HuCy7tB5ixWPisxMZQdTTA",
+        "joiner": {
+          "device_id": "iBdmueZUhu1mb34WHdgz3A",
+          "sign_pub": "9qOk2h1n787lpKBTGVuZy5WgFZrYzW-Gfm84Bk9V9hU",
+          "kx_pub": "JgwSAcfa3IOecllbpYPNpZbyIehD1g2Ck4Gm4tw0XHw",
+          "account": "acct_dave",
+          "role": "editor",
+          "kind": "human"
+        },
+        "nonce_i": "NRt1WI0Qx2aDGH7zb1TEhw",
+        "nonce_j": "LdGZgrgPdEQhyL-SAPCZSg"
+      },
+      "expect": "unsupported_version"
     }
   ],
   "verify_cancel": [
@@ -2679,6 +2802,20 @@
       "expect": "invalid_signature"
     },
     {
+      "name": "wrong_vault",
+      "cancel": {
+        "v": 1,
+        "vault_id": "ybMmbnfZYAMGGXcGAMZl7A",
+        "invite_id": "At6d8vx0CkosEeAX-bImpw",
+        "scope": "invitation",
+        "author": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767262140000,
+        "sig": "CGt3lw8JYsjGyrBVOw-hS6Y7kA8_Kf7LmeNnlsqz_1M7YG62PvxwPdnj-aemt8lC8adlZr3VRft5PN5tM3TwCg"
+      },
+      "chain": "shared",
+      "expect": "bad_request"
+    },
+    {
       "name": "tampered_scope",
       "cancel": {
         "v": 1,
@@ -2732,6 +2869,21 @@
         "author": "HuCy7tB5ixWPisxMZQdTTA",
         "ts": 1767261600000,
         "sig": "bNz4HBTKGIujEaxK3HP0l6DrR2mjMbqM3k1yvdITEZqm07jp1sn_Dum6wsaVL1crxzWn8AaotsT9dJ1mWCelDg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "extra_key",
+      "cancel": {
+        "v": 1,
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "invite_id": "At6d8vx0CkosEeAX-bImpw",
+        "scope": "join",
+        "author": "HuCy7tB5ixWPisxMZQdTTA",
+        "ts": 1767262080000,
+        "sig": "hasmAKmrGnZ_wFcuLcidmiboOyEpY0GIkTK_cYg1yDeWwWY_Tpl0b0K8v5kG48u-gvljWY88XuHxd0LqzO87Aw",
+        "joiner_record_hash": "PBdVWTjffSt7x68Q5LilYpyMC1HlQGf4iZyePvMZKr8",
+        "extra": 1
       },
       "expect_error": "bad_request"
     },
@@ -3277,7 +3429,9 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": "invited"
+        "append": [
+          "invited"
+        ]
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "ok",
@@ -3288,7 +3442,7 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": null
+        "append": []
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "forbidden"
@@ -3298,7 +3452,7 @@
       "chain": {
         "base": "shared",
         "take": 8,
-        "append": null
+        "append": []
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "rollback"
@@ -3308,7 +3462,9 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": "invited_reader"
+        "append": [
+          "invited_reader"
+        ]
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "forbidden"
@@ -3318,7 +3474,9 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": "invited_other_kx"
+        "append": [
+          "invited_other_kx"
+        ]
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "forbidden"
@@ -3328,7 +3486,9 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": "invited_two_devices"
+        "append": [
+          "invited_two_devices"
+        ]
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "forbidden"
@@ -3338,9 +3498,49 @@
       "chain": {
         "base": "shared",
         "take": null,
-        "append": "invited"
+        "append": [
+          "invited"
+        ]
       },
       "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoicGx4OUlaM1lLY01ZX2t0Rkp4ZWlMOWZDa050Y0JLVWZXclA3OUdXdlpDbyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
+      "expect": "forbidden"
+    },
+    {
+      "name": "added_by_other_owner",
+      "chain": {
+        "base": "shared",
+        "take": null,
+        "append": [
+          "owner_tablet_added",
+          "invited_by_other_owner"
+        ]
+      },
+      "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
+      "expect": "forbidden"
+    },
+    {
+      "name": "added_by_removed_owner",
+      "chain": {
+        "base": "shared",
+        "take": null,
+        "append": [
+          "invited_by_removed_owner"
+        ]
+      },
+      "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
+      "expect": "forbidden"
+    },
+    {
+      "name": "device_removed_after_add",
+      "chain": {
+        "base": "shared",
+        "take": null,
+        "append": [
+          "invited",
+          "invited_then_removed"
+        ]
+      },
+      "code_text": "aki1-eyJjdHgiOiJhZ2VudGtpdC9ha3YxLWludml0ZSIsImludml0ZV9pZCI6IkF0NmQ4dngwQ2tvc0VlQVgtYkltcHciLCJpbnZpdGVyX3NpZ25fcHViIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInJvbGUiOiJlZGl0b3IiLCJzZWNyZXQiOiJfRDJ4TzdCTzdHYnVFZ2kwTmgtU1N3IiwidHJ1c3RfYW5jaG9yIjoiNkhtaXhZcGlKU0Z6UUlnblQyN3lfbVRSd0JObERRLUhpUkpPUG0zMmFYYyIsInYiOjEsInZhdWx0X2lkIjoiMGlBT2JCNWsxNnFjMkF2VUo3TUdQUSIsInZhdWx0X29yaWdpbiI6Imh0dHBzOi8vdmF1bHQuZXhhbXBsZS5jb20ifQ",
       "expect": "forbidden"
     }
   ]
