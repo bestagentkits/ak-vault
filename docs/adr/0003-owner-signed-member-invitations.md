@@ -5,7 +5,10 @@
 - **Accepted:** 2026-12-14, owner decision given in chat and recorded on
   [#127](https://github.com/bestagentkits/ak-vault/issues/127) by an agent on the owner's
   behalf (an owner decision, not a review). The answers are under
-  [Owner decisions](#owner-decisions-2026-12-14).
+  [Owner decisions](#owner-decisions-2026-12-14). The acceptance covers those decisions
+  and the ADR text as proposed; it does **not** cover the D2 change, which is an
+  [implementation amendment](#implementation-amendment-2026-12-14-owner-confirmation-pending)
+  awaiting owner confirmation.
 - **Amends:** nothing in force today. On acceptance and implementation it **widens**
   the outsider exception in [spec §9 item 4](../protocol/v1/spec.md#9-transport-authentication-worker)
   (today only the recovery reads and recovery enrollment), the new-endpoint row of the
@@ -86,10 +89,14 @@ offer with a key that reached it outside the Worker.
    post a join (D4); it authenticates nothing. The code is a bearer for that gate and the
    root of the invitee's trust, so treat it like a token: never log it, never put it in
    a URL or fixture, and send it over a channel that is authentic from owner to invitee
-   ([Limits](#limits-stated-plainly)). It carries the invited `role` (amended in the
-   spec): the joiner commits to its full device record (D3) before it sees the offer, so
-   it must know the role then; the role is as authentic as `inviter_sign_pub`, and the
-   joiner still checks it against the signed invitation embedded in the offer (D5).
+   ([Limits](#limits-stated-plainly)). It carries the invited `role`. **Implementation
+   amendment (2026-12-14, #127), owner confirmation pending; not part of the owner's
+   decision:** the proposed text said the code carries no role and the joiner learns it
+   from the signed invitation in the offer (D5). The joiner commits to its full device
+   record (D3) before it sees the offer, so it must know the role then; the role is as
+   authentic as `inviter_sign_pub`, and the joiner still checks it against the signed
+   invitation embedded in the offer (D5). See
+   [Implementation amendment](#implementation-amendment-2026-12-14-owner-confirmation-pending).
 3. **D3: join is commit-reveal.** The invitee's device generates its own keys. It posts
    `commit = b64 sha256(cjson({"ctx":"akv1/invite-commit","vault_id","invite_id",
    "device":<device record>,"nonce_j":<b64 16B>,"label":…}))`. The Worker also sees
@@ -341,3 +348,21 @@ by an agent on the owner's behalf; these are owner decisions, not a review.
   approval, to wrap every retained epoch. This replaces the "SHOULD hold every retained
   epoch" of D6 for invitations; [spec §3.15](../protocol/v1/spec.md#315-member-invitations)
   and §4 state it.
+
+## Implementation amendment (2026-12-14, owner confirmation pending)
+
+Made by the implementing agent in [#127](https://github.com/bestagentkits/ak-vault/issues/127),
+**not** an owner decision and outside the scope of the Accepted status above:
+
+- **D2: the `aki1-` code carries the invited `role`.** The proposed D2 said the code
+  carries no role. D3 makes the joiner commit to its full device record, `role`
+  included, before it sees any offer, so without the role in the code the joiner could
+  only take it from the Worker unauthenticated or guess. The change adds no trust
+  assumption: whoever can alter the code can already replace `inviter_sign_pub`. The
+  joiner still compares the role with the owner-signed invitation in the offer, the
+  inviter checks the revealed role and the joiner checks the `member_add` role
+  ([spec §3.15](../protocol/v1/spec.md#315-member-invitations)).
+
+Until the owner confirms it on #127 (recorded by an agent on the owner's behalf), this
+amendment stands as an implementation choice; if the owner rejects it, D3 needs
+another way for the joiner to learn the role before the commit.
