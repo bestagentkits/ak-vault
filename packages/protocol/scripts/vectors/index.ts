@@ -20,6 +20,7 @@ import { leaseVectors } from './lease.js';
 import { kitBackupVectors } from './kit-backup.js';
 import { enrollCodeVectors } from './enroll-codes.js';
 import { enrollCommitVectors } from './enroll-commit.js';
+import { inviteVectors } from './invite.js';
 import { profileVectors } from './profile-provenance.js';
 import { relayFrameVectors } from './relay-frames.js';
 import { vaultTokenLifetimeVectors } from './vault-token.js';
@@ -57,6 +58,7 @@ const BUILDERS: Record<string, () => Record<string, unknown>> = {
   'kit-backup.json': kitBackupVectors,
   'enroll-codes.json': enrollCodeVectors,
   'enroll-commit.json': enrollCommitVectors,
+  'invite.json': inviteVectors,
   'profile.json': profileVectors,
   'relay-frames.json': relayFrameVectors,
   'vault-token-lifetime.json': vaultTokenLifetimeVectors,
