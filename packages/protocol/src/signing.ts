@@ -18,6 +18,7 @@ export const SIGN_CONTEXT = {
   record: 'akv1/record',
   checkpoint: 'akv1/checkpoint',
   auditCheckpoint: 'akv1/audit-checkpoint',
+  auditPrune: 'akv1/audit-prune',
   proof: 'akv1/proof',
   sealKey: 'akv1/seal-key',
   relay: 'akv1/relay',

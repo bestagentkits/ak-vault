@@ -12,6 +12,7 @@ const (
 	ContextRecord          = "akv1/record"
 	ContextCheckpoint      = "akv1/checkpoint"
 	ContextAuditCheckpoint = "akv1/audit-checkpoint"
+	ContextAuditPrune      = "akv1/audit-prune"
 	ContextProof           = "akv1/proof"
 	ContextLeaseRequest    = "akv1/lease-request"
 	ContextLeaseGrant      = "akv1/lease-grant"
