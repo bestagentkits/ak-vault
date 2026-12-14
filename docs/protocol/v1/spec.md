@@ -1633,7 +1633,9 @@ pair `{"checkpoint","prune"}` as the **stream base**, and answers
 below the base is `bad_request`. Nonce uniqueness is checked over the stored entries.
 
 `GET …/audit` returns `"base"`: the stream base, or `null` when the stream was never
-pruned; with a base, a `cursor` below it starts at it. A reader that receives a base
+pruned; with a base, a `cursor` below it starts at it, and `checkpoints` holds only the
+stored audit checkpoints at or above the base. A reader ignores any served audit
+checkpoint below the base: it is not compared and never a reason to refuse. A reader that receives a base
 verifies it before any entry (`verifyAuditBase`; vectors: `audit.json` `prune`): both
 documents name this vault, the same `author`, `seq` and `head`, and verify under the
 author's key with their contexts (`akv1/audit-checkpoint`, `akv1/audit-prune`); the
@@ -2737,7 +2739,7 @@ under an earlier revision does not verify and is reset rather than migrated.
   its own stored audit checkpoint with a prune document signed under the new context
   `akv1/audit-prune` (`POST /v1/vaults/{vid}/audit-prune`); the Worker deletes the
   entries below it and `GET …/audit` serves the stream base `{checkpoint, prune}`
-  (`null` until a prune). Readers verify the base and then the chain from it (§7,
+  (`null` until a prune) and only the audit checkpoints at or above it. Readers verify the base and then the chain from it (§7,
   "Pruning"); a reader released before this revision refuses a pruned stream, so
   clients support the base before any owner prunes. `audit_entries_per_vault` counts
   from the base; `machine_audit_entries_per_device` stays a lifetime count. New

@@ -1,6 +1,7 @@
 /** Owner prune of the encrypted audit stream below its own stored checkpoint (spec §7, "Pruning"). */
 import {
   appendAuditEntry,
+  randomBytes,
   auditEntryHash,
   randomId,
   sha256b64,
@@ -87,6 +88,19 @@ describe('audit prune: owner, anchored on its own checkpoint', () => {
     expect((await fx.post(fx.owner, '/audit-prune', { prune }, { idempotencyKey: null })).status).toBe(400);
   });
 
+  it('serves only the stored checkpoints at or above the base', async () => {
+    const fx = await VaultFixture.create();
+    const laptop = await fx.addDevice();
+    const chain = await streamWithCheckpoint(fx, fx.owner);
+    const low = checkpointOf(fx, laptop, 1, chain.hashes[1]!);
+    expect((await fx.post(laptop, '/audit', batch(chain.head, [], { checkpoint: low as unknown as JsonObject }))).status).toBe(201);
+    expect((await fx.get(fx.owner, '/audit')).json.checkpoints).toHaveLength(2);
+    const prune = pruneOf(fx, fx.owner, 3, chain.hashes[3]!, chain.hashes[2]!);
+    expect((await fx.post(fx.owner, '/audit-prune', { prune })).status).toBe(201);
+    const served = (await fx.get(fx.owner, '/audit')).json.checkpoints as { author: string; seq: number }[];
+    expect(served.map((c) => [c.author, c.seq])).toEqual([[fx.owner.keys.record.device_id, 3]]);
+  });
+
   it('accepts an API-key device session of an owner device', async () => {
     const fx = await VaultFixture.create();
     const chain = await streamWithCheckpoint(fx, fx.owner, 1);
@@ -120,6 +134,21 @@ describe('audit prune: owner, anchored on its own checkpoint', () => {
     expect((await fx.get(fx.owner, '/audit')).json.base).toBeNull();
   });
 
+  it('refuses browser and machine sessions before checking their proof', async () => {
+    const fx = await VaultFixture.create();
+    const chain = await streamWithCheckpoint(fx, fx.owner);
+    const body = { prune: pruneOf(fx, fx.owner, 3, chain.hashes[3]!, chain.hashes[2]!) };
+    // A proof signed with a key that is not the device's: verifying it would fail with 401.
+    const badProof = { proofSecret: randomBytes(32) };
+    for (const sessionKind of ['browser', 'machine']) {
+      const res = await fx.post(fx.owner, '/audit-prune', body, { sessionKind, ...badProof });
+      expect([res.status, res.json.error.code]).toEqual([403, 'forbidden']);
+    }
+    // The same bad proof from an allowed session reaches the proof check.
+    expect((await fx.post(fx.owner, '/audit-prune', body, badProof)).status).toBe(401);
+    expect((await fx.get(fx.owner, '/audit')).json.base).toBeNull();
+  });
+
   it('refuses a prune not anchored on the caller own stored checkpoint', async () => {
     const fx = await VaultFixture.create();
     const laptop = await fx.addDevice();
@@ -145,6 +174,10 @@ describe('audit prune: owner, anchored on its own checkpoint', () => {
     expect(badSig.json.error.code).toBe('invalid_signature');
     expect((await fx.post(fx.owner, '/audit-prune', { prune: signed, extra: 1 })).status).toBe(400);
     expect((await fx.post(fx.owner, '/audit-prune', { prune: { ...signed, seq: 0 } })).status).toBe(400);
+    // A prune signed for another vault.
+    const elsewhere = signAuditPrune({ vault_id: randomId(), seq: 3, head: h[3]!, prev: h[2]!, author: fx.owner.keys.record.device_id, ts: Date.now() }, fx.owner.keys.signSecret);
+    const vault = await fx.post(fx.owner, '/audit-prune', { prune: elsewhere });
+    expect([vault.status, vault.json.error.code]).toEqual([400, 'bad_request']);
     expect((await fx.get(fx.owner, '/audit')).json.entries).toHaveLength(5);
   });
 });

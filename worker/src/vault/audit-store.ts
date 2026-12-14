@@ -157,8 +157,9 @@ export function readAudit(sql: SqlStorage, state: MembershipState, req: VaultReq
     .toArray();
   const page = rows.slice(0, limit);
   const current = new Set(state.devices.map((d) => d.device_id));
+  // Checkpoints below the base point at deleted entries; readers ignore them (spec §7), so they are not served.
   const checkpoints = sql
-    .exec<{ author: string; checkpoint_json: string }>('SELECT author, checkpoint_json FROM audit_checkpoints ORDER BY seq DESC, author')
+    .exec<{ author: string; checkpoint_json: string }>('SELECT author, checkpoint_json FROM audit_checkpoints WHERE seq >= ? ORDER BY seq DESC, author', auditBaseSeq(sql))
     .toArray()
     .filter((r) => current.has(r.author))
     .map((r) => JSON.parse(r.checkpoint_json) as unknown);
