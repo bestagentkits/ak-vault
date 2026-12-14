@@ -1,6 +1,8 @@
 /**
- * Issuer public keys (JWKS). Source: `VAULT_JWKS_JSON` (inline, tests) or
- * `VAULT_JWKS_URL` (deployed environments, fetched and cached for 5 minutes). Only P-256
+ * Issuer public keys (JWKS). Source: `VAULT_JWKS_JSON` (inline: tests, and self-hosters
+ * who accept a redeploy per key rotation) or `VAULT_JWKS_URL` (fetched and cached for
+ * 5 minutes). The inline value may be a JSON string or, because Wrangler `vars` pass a
+ * JSON object through parsed, an object; both are read the same way. Only P-256
  * signing keys with a `kid` are imported; anything else is ignored. Every load
  * failure is fail-closed: the caller gets an error and the request is refused.
  * A failed load is remembered for 30 s (negative cache) so an issuer outage does
@@ -20,6 +22,29 @@ const FAILURE_BACKOFF_MS = 30_000;
 const MAX_JWKS_BYTES = 64 * 1024;
 
 export type KeySet = Map<string, CryptoKey>;
+
+/** Inline JWKS as configured: JSON text (a secret or escaped var) or a parsed object (a Wrangler `vars` object). */
+export type InlineJwks = string | object;
+
+interface JwksEnv {
+  VAULT_JWKS_JSON?: InlineJwks;
+  VAULT_JWKS_URL?: string;
+}
+
+/**
+ * The inline JWKS as JSON text, or `undefined` when none is configured (unset or empty
+ * string). An object value is serialised so it is parsed and cached like a string; a
+ * value that cannot be serialised yields text that fails to parse, so it fails closed.
+ */
+function inlineText(value: InlineJwks | undefined): string | undefined {
+  if (value === undefined || value === null || value === '') return undefined;
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value) ?? '';
+  } catch {
+    return '';
+  }
+}
 
 interface CacheEntry {
   source: string;
@@ -56,10 +81,11 @@ async function importKeys(jwks: unknown): Promise<KeySet> {
   return keys;
 }
 
-async function load(env: { VAULT_JWKS_JSON?: string; VAULT_JWKS_URL?: string }): Promise<{ source: string; keys: KeySet }> {
-  if (env.VAULT_JWKS_JSON) {
+async function load(env: JwksEnv): Promise<{ source: string; keys: KeySet }> {
+  const inline = inlineText(env.VAULT_JWKS_JSON);
+  if (inline !== undefined) {
     try {
-      return { source: `inline:${env.VAULT_JWKS_JSON}`, keys: await importKeys(JSON.parse(env.VAULT_JWKS_JSON)) };
+      return { source: `inline:${inline}`, keys: await importKeys(JSON.parse(inline)) };
     } catch {
       throw unavailable();
     }
@@ -83,8 +109,9 @@ async function load(env: { VAULT_JWKS_JSON?: string; VAULT_JWKS_URL?: string }):
 }
 
 /** Resolve the verification key for `kid`, or `undefined` if the current JWKS lacks it. */
-export async function getIssuerKey(env: { VAULT_JWKS_JSON?: string; VAULT_JWKS_URL?: string }, kid: string, now = Date.now()): Promise<CryptoKey | undefined> {
-  const source = env.VAULT_JWKS_JSON ? `inline:${env.VAULT_JWKS_JSON}` : `url:${env.VAULT_JWKS_URL ?? ''}`;
+export async function getIssuerKey(env: JwksEnv, kid: string, now = Date.now()): Promise<CryptoKey | undefined> {
+  const inline = inlineText(env.VAULT_JWKS_JSON);
+  const source = inline !== undefined ? `inline:${inline}` : `url:${env.VAULT_JWKS_URL ?? ''}`;
   const fresh = cache && cache.source === source && now - cache.loadedAt < CACHE_TTL_MS;
   if (!fresh) await refresh(env, source, now);
   const hit = cache!.keys.get(kid);
@@ -98,7 +125,7 @@ export async function getIssuerKey(env: { VAULT_JWKS_JSON?: string; VAULT_JWKS_U
  * an expired entry is never consulted (the TTL check gates it), and a still-fresh
  * entry stays valid when only an unknown-kid refetch failed.
  */
-async function refresh(env: { VAULT_JWKS_JSON?: string; VAULT_JWKS_URL?: string }, source: string, now: number): Promise<void> {
+async function refresh(env: JwksEnv, source: string, now: number): Promise<void> {
   if (lastFailure && lastFailure.source === source && now - lastFailure.at < FAILURE_BACKOFF_MS) throw unavailable();
   try {
     cache = { ...(await load(env)), loadedAt: now };
