@@ -43,6 +43,7 @@ const UNVERIFIABLE_TEXT: Record<UnverifiableReason, string> = {
   other_vault: 'The server returned an invitation of another vault.',
   unknown_signer: 'Its signer is not an owner device this vault’s membership chain knows.',
   bad_signature: 'Its signature does not verify.',
+  future_iat: 'It is issued in the future by this browser’s clock. Check that this computer’s clock is correct.',
 };
 
 function date(ms: number): string {
@@ -50,12 +51,19 @@ function date(ms: number): string {
   return Number.isNaN(d.getTime()) ? 'an unreadable time' : `${d.toISOString().slice(0, 16).replace('T', ' ')} UTC`;
 }
 
+/** Until the reveal verifies, the account is only what the Worker attested. */
+function accountVerified(stage: JoinStage): boolean {
+  return stage === 'revealed' || stage === 'accepted';
+}
+
 function joinRow(j: JoinView): HTMLElement {
+  const stage = j.ended ? 'ended by an owner device' : `${STAGE_TEXT[j.stage]}${j.lapsed ? ', expired' : ''}`;
   return h('li', { 'data-testid': 'invitation-join' }, [
     h('span', { 'data-testid': 'join-account' }, [`Account ${j.account}`]),
+    accountVerified(j.stage) ? null : h('span', { class: 'muted', 'data-testid': 'join-account-unverified' }, [' (as reported by the server)']),
     j.label !== null ? ' — label: ' : null,
     j.label !== null ? h('span', { class: 'name', 'data-testid': 'join-label' }, [j.label]) : null,
-    ` (${STAGE_TEXT[j.stage]}${j.lapsed ? ', expired' : ''})`,
+    h('span', { 'data-testid': 'join-stage' }, [` (${stage})`]),
   ]);
 }
 
@@ -74,7 +82,11 @@ function invitationRow(v: InvitationView): HTMLElement {
       h('span', { class: 'meta' }, [h('span', { class: STATE_BADGE[v.state], 'data-testid': 'invitation-state' }, [v.state])]),
     ]),
     h('p', {}, [STATE_TEXT[v.state]]),
-    h('p', { class: 'muted' }, [`Signed by owner device ${v.inviterShortId}, ${date(v.issuedMs)}; expires ${date(v.expiresMs)}.`]),
+    h('p', { class: 'muted', 'data-testid': 'invitation-signer' }, [
+      v.inviterCurrentOwner
+        ? `Signed by owner device ${v.inviterShortId}, ${date(v.issuedMs)}; expires ${date(v.expiresMs)}.`
+        : `Signed by device ${v.inviterShortId} (no longer an owner device), ${date(v.issuedMs)}; expires ${date(v.expiresMs)}.`,
+    ]),
     v.joins.length > 0 ? h('ul', { class: 'devices' }, v.joins.map(joinRow)) : null,
     ...notes,
   ]);

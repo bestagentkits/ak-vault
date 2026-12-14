@@ -69,7 +69,7 @@ describe('state derivation', () => {
   it('derives joined from a live join and shows the label only once the reveal is bound to the signed offer', () => {
     const committed = asInvitation(verifyInvitationEntry(entry({ joins: [join()] }), STATE, sharedEvents, NOW));
     expect(committed.state).toBe('joined');
-    expect(committed.joins).toEqual([{ account: v.reveal.device.account, label: null, stage: 'joined', lapsed: false }]);
+    expect(committed.joins).toEqual([{ account: v.reveal.device.account, label: null, stage: 'joined', lapsed: false, ended: false }]);
     const revealed = asInvitation(verifyInvitationEntry(entry({ joins: [join({ offer: v.offer, reveal: v.reveal })] }), STATE, sharedEvents, NOW));
     expect(revealed.state).toBe('joined');
     expect(revealed.joins[0]).toMatchObject({ stage: 'revealed', label: v.reveal.label });
@@ -114,12 +114,65 @@ describe('state derivation', () => {
       removals: [...STATE.removals, { device_id: inviter.device_id, sign_pub: inviter.sign_pub, removed_seq: STATE.seq, key_epoch: STATE.key_epoch, log_fence: 0, log_head: '', role: 'owner', kind: 'human' }],
     };
     expect(asInvitation(verifyInvitationEntry(entry({ state: 'void' }), removed, sharedEvents, NOW))).toMatchObject({ state: 'void', serverDiffers: null });
-    const demoted: MembershipState = { ...STATE, devices: STATE.devices.map((d) => (d.device_id === inviter.device_id ? { ...d, role: 'editor' as const } : d)) };
+    const demoted: MembershipState = {
+      ...STATE,
+      devices: STATE.devices.map((d) => (d.device_id === inviter.device_id ? { ...d, role: 'editor' as const } : d)),
+      role_changes: [...STATE.role_changes, { device_id: inviter.device_id, changed_seq: STATE.seq, prev_role: 'owner', role: 'editor', log_fence: null, log_head: null }],
+    };
     expect(asInvitation(verifyInvitationEntry(entry({ joins: [join()] }), demoted, sharedEvents, NOW)).state).toBe('void');
     // A void invitation that was accepted earlier stays accepted.
     const full = join({ offer: v.offer, reveal: v.reveal, invite_accept: v.invite_accept, expires_at: null });
     const removedAfter: MembershipState = { ...removed, seq: ADDED_STATE.seq };
     expect(asInvitation(verifyInvitationEntry(entry({ joins: [full] }), removedAfter, addedEvents, NOW)).state).toBe('accepted');
+  });
+});
+
+describe('signer and join cancellation', () => {
+  it('refuses an invitation signed by a device that was never an owner, current or removed', () => {
+    const editor = createDeviceKeys({ account: 'acct-erin', role: 'editor', kind: 'human' });
+    const forged = signInvitation({ ...strip(v.invitation), inviter: editor.record.device_id }, editor.signSecret);
+    const withEditor: MembershipState = { ...STATE, devices: [...STATE.devices, editor.record] };
+    expect(verifyInvitationEntry(entry({ invitation: forged, state: 'void' }), withEditor, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'unknown_signer' });
+    const removedEditor: MembershipState = {
+      ...STATE,
+      removals: [...STATE.removals, { device_id: editor.record.device_id, sign_pub: editor.record.sign_pub, removed_seq: STATE.seq, key_epoch: STATE.key_epoch, log_fence: 0, log_head: '', role: 'editor', kind: 'human' }],
+    };
+    expect(verifyInvitationEntry(entry({ invitation: forged, state: 'void' }), removedEditor, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'unknown_signer' });
+    // The same editor, once an owner and since demoted, signs a void invitation.
+    const demotedOwner: MembershipState = {
+      ...withEditor,
+      role_changes: [...STATE.role_changes, { device_id: editor.record.device_id, changed_seq: STATE.seq, prev_role: 'owner', role: 'editor', log_fence: null, log_head: null }],
+    };
+    const view = asInvitation(verifyInvitationEntry(entry({ invitation: forged, state: 'void' }), demotedOwner, sharedEvents, NOW));
+    expect(view).toMatchObject({ state: 'void', inviterCurrentOwner: false });
+    expect(byTestId(invitationsSection({ kind: 'list', entries: [view] }), 'invitation-signer').textContent).toContain('no longer an owner device');
+  });
+
+  it('ends a revealed join named by a verified join-scoped cancellation, whatever the Worker keeps serving', () => {
+    const revealed = join({ offer: v.offer, reveal: v.reveal });
+    const view = asInvitation(verifyInvitationEntry(entry({ state: 'open', cancellations: [v.cancel_join], joins: [revealed] }), STATE, sharedEvents, NOW));
+    expect(view.state).toBe('pending');
+    expect(view.joins[0]).toMatchObject({ stage: 'revealed', ended: true, lapsed: false });
+    expect(byTestId(invitationsSection({ kind: 'list', entries: [view] }), 'join-stage').textContent).toContain('ended by an owner device');
+    // A forged join-scoped cancellation ends nothing.
+    const forged = asInvitation(verifyInvitationEntry(entry({ cancellations: [flipSig(v.cancel_join)], joins: [revealed] }), STATE, sharedEvents, NOW));
+    expect(forged).toMatchObject({ state: 'joined', unverifiedDocuments: 1 });
+    expect(forged.joins[0]!.ended).toBe(false);
+  });
+
+  it('marks the joiner account as reported by the server until the reveal verifies', () => {
+    const view = asInvitation(verifyInvitationEntry(entry({ joins: [join(), join({ offer: v.offer, reveal: v.reveal })] }), STATE, sharedEvents, NOW));
+    const el = invitationsSection({ kind: 'list', entries: [view] });
+    const rows = el.querySelectorAll('[data-testid="invitation-join"]');
+    expect(rows[0]!.querySelector('[data-testid="join-account-unverified"]')?.textContent).toContain('reported by the server');
+    expect(rows[1]!.querySelector('[data-testid="join-account-unverified"]')).toBeNull();
+    expect(byTestId(el, 'invitation-signer').textContent).toContain('Signed by owner device');
+  });
+
+  it('shows a future invitation with clock wording', () => {
+    const e = verifyInvitationEntry(entry(), STATE, sharedEvents, v.invitation.iat - 61_000);
+    expect(e).toEqual({ kind: 'unverifiable', reason: 'future_iat' });
+    expect(byTestId(invitationsSection({ kind: 'list', entries: [e] }), 'invitation-unverifiable').textContent).toContain('clock');
   });
 });
 
@@ -134,7 +187,7 @@ describe('unverifiable documents', () => {
     expect(verifyInvitationEntry(entry({ invitation: forged }), STATE, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'unknown_signer' });
     const other = signInvitation({ ...strip(v.invitation), vault_id: 'AAAAAAAAAAAAAAAAAAAAAA' }, SK);
     expect(verifyInvitationEntry(entry({ invitation: other }), STATE, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'other_vault' });
-    expect(verifyInvitationEntry(entry(), STATE, sharedEvents, v.invitation.iat - 120_000)).toEqual({ kind: 'unverifiable', reason: 'malformed' });
+    expect(verifyInvitationEntry(entry(), STATE, sharedEvents, v.invitation.iat - 120_000)).toEqual({ kind: 'unverifiable', reason: 'future_iat' });
     expect(verifyInvitationEntry('nope', STATE, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'malformed' });
     expect(verifyInvitationEntry(entry({ invitation: { ...v.invitation, extra: 1 } }), STATE, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'malformed' });
     expect(verifyInvitationEntry(entry({ invite_id: 'BBBBBBBBBBBBBBBBBBBBBB' }), STATE, sharedEvents, NOW)).toEqual({ kind: 'unverifiable', reason: 'malformed' });

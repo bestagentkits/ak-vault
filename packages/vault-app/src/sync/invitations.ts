@@ -9,8 +9,9 @@
  * here: `accepted` only when the chain holds the `member_add` of the revealed
  * device record, `cancelled` only by a verified cancellation of scope
  * `invitation`, `expired` by this browser's clock, `void` when the invitation's
- * signature verifies under the key of a device that is no longer a current human
- * owner device, else `joined` or `pending`. An invitation whose own signature
+ * signature verifies under the key of a human device that was an owner device in
+ * the verified chain and no longer is one, else `joined` or `pending`. A verified
+ * cancellation of scope `join` ends the revealed join whose record it names. An invitation whose own signature
  * does not verify is listed as unverifiable, never as an invitation. A joiner is
  * shown by account ID and, once its reveal is bound to an owner-signed offer, by
  * its label; never by email (owner decision on #137).
@@ -47,19 +48,21 @@ import { isOpaqueId } from './write-request.js';
 export type InvitationState = InvitationStatus | 'void';
 
 /** Why a document is unverifiable. Fixed codes the UI maps to text; never server text. */
-export type UnverifiableReason = 'malformed' | 'other_vault' | 'unknown_signer' | 'bad_signature';
+export type UnverifiableReason = 'malformed' | 'other_vault' | 'unknown_signer' | 'bad_signature' | 'future_iat';
 
 /** Where a join stands, by the documents that verified. */
 export type JoinStage = 'joined' | 'offered' | 'revealed' | 'accepted';
 
 export interface JoinView {
-  /** Account the Worker attested for the join (the joiner's token `sub`). Display text only. */
+  /** Account the Worker attested for the join (the joiner's token `sub`); verified only from stage `revealed` on. Display text only. */
   account: string;
   /** The joiner's label, only once its reveal is bound to an owner-signed offer. Display text only. */
   label: string | null;
   stage: JoinStage;
   /** The join is past its Worker expiry (and holds no accepted `invite_accept`). */
   lapsed: boolean;
+  /** A verified join-scoped cancellation names this join's revealed record: an owner device ended it. */
+  ended: boolean;
 }
 
 export interface InvitationView {
@@ -69,6 +72,8 @@ export interface InvitationView {
   role: InviteRole;
   /** First 8 characters of the inviting device's ID. */
   inviterShortId: string;
+  /** The inviting device is a current human owner device (false: it was one, and was removed or demoted). */
+  inviterCurrentOwner: boolean;
   issuedMs: number;
   expiresMs: number;
   state: InvitationState;
@@ -165,20 +170,32 @@ interface Signer {
   currentOwner: boolean;
 }
 
+/** Whether the verified state shows the device was demoted from `owner` at some point. */
+function demotedOwner(state: MembershipState, deviceId: string): boolean {
+  return state.role_changes.some((c) => c.device_id === deviceId && c.prev_role === 'owner');
+}
+
 /**
- * The key of the device an invitation names as inviter: a current device of the
- * verified state, or a removed one (its removal row keeps its key). The recovery
- * key and machine devices never invite.
+ * The key of the device an invitation names as inviter: a current human owner
+ * device, or a human device that was an owner device in the verified chain and was
+ * since demoted (a current device with an owner `prev_role` row) or removed (its
+ * removal row keeps its key and role). A device that was never an owner, the
+ * recovery key and machine devices never invite: null (unknown signer).
  */
 function inviterKey(state: MembershipState, inviter: string): Signer | null {
   if (inviter === state.recovery_author) return null;
   const current = state.devices.find((d) => d.device_id === inviter);
-  if (current) return current.kind === 'human' ? { signPub: current.sign_pub, currentOwner: current.role === 'owner' } : null;
+  if (current) {
+    if (current.kind !== 'human') return null;
+    if (current.role === 'owner') return { signPub: current.sign_pub, currentOwner: true };
+    return demotedOwner(state, inviter) ? { signPub: current.sign_pub, currentOwner: false } : null;
+  }
   const removed = [...state.removals].reverse().find((r) => r.device_id === inviter);
-  return removed && removed.kind === 'human' ? { signPub: removed.sign_pub, currentOwner: false } : null;
+  if (!removed || removed.kind !== 'human') return null;
+  return removed.role === 'owner' || demotedOwner(state, inviter) ? { signPub: removed.sign_pub, currentOwner: false } : null;
 }
 
-/** Verify the invitation document: the full §3.15 check for a current owner, else its signature for `void`. */
+/** Verify the invitation document: the full §3.15 check for a current owner, else its signature for `void` (a former owner only). */
 function verifyInvitationDoc(doc: unknown, state: MembershipState): { inv: Invitation; signer: Signer } {
   const inv = parseInvitation(doc);
   if (inv.vault_id !== state.vault_id) throw new AppError('vault_verification_failed');
@@ -201,7 +218,7 @@ function chainAdded(events: readonly MembershipEvent[], inv: Invitation, reveal:
     if (e.type !== 'member_add' || e.author !== inv.inviter) return false;
     const body = e.body;
     const devices = body['devices'];
-    return body['account'] === reveal.device.account && body['role'] === inv.role && Array.isArray(devices) && devices.some((d) => cjson(d) === record);
+    return body['account'] === reveal.device.account && body['role'] === inv.role && Array.isArray(devices) && devices.length === 1 && cjson(devices[0]) === record;
   });
 }
 
@@ -212,7 +229,14 @@ interface JoinResult {
   live: boolean;
 }
 
-function verifyJoin(raw: unknown, inv: Invitation, signer: Signer, events: readonly MembershipEvent[], nowMs: number): JoinResult | null {
+function verifyJoin(
+  raw: unknown,
+  inv: Invitation,
+  signer: Signer,
+  events: readonly MembershipEvent[],
+  cancelledRecords: ReadonlySet<string>,
+  nowMs: number,
+): JoinResult | null {
   const j = obj(raw);
   const account = j?.['account'];
   const deviceId = j?.['device_id'];
@@ -266,12 +290,18 @@ function verifyJoin(raw: unknown, inv: Invitation, signer: Signer, events: reado
     if (ok) accepted = true;
     else unverified++;
   }
-  if (reveal !== null && chainAdded(events, inv, reveal)) {
-    added = true;
-    stage = 'accepted';
+  let ended = false;
+  if (reveal !== null) {
+    if (chainAdded(events, inv, reveal)) {
+      added = true;
+      stage = 'accepted';
+    } else if (cancelledRecords.has(inviteJoinerRecordHash((reveal as InviteReveal).device))) {
+      // The Worker deletes a cancelled join; one it still serves is ended here, not by its word.
+      ended = true;
+    }
   }
-  const lapsed = !accepted && !added && (expiresAt === null ? false : nowMs >= expiresAt);
-  return { view: { account, label, stage, lapsed }, unverified, added, live: !added && !lapsed };
+  const lapsed = !accepted && !added && !ended && (expiresAt === null ? false : nowMs >= expiresAt);
+  return { view: { account, label, stage, lapsed, ended }, unverified, added, live: !added && !lapsed && !ended };
 }
 
 /** Verify one list entry and derive its state. */
@@ -288,7 +318,7 @@ export function verifyInvitationEntry(raw: unknown, state: MembershipState, even
   }
   if (entry['invite_id'] !== inv.invite_id) return { kind: 'unverifiable', reason: 'malformed' };
   // Issued in the future by this browser's clock (spec §3.15: 60 s skew on `iat` only).
-  if (inv.iat > nowMs + INVITE_SKEW_MS) return { kind: 'unverifiable', reason: 'malformed' };
+  if (inv.iat > nowMs + INVITE_SKEW_MS) return { kind: 'unverifiable', reason: 'future_iat' };
 
   let unverified = 0;
   const cancellations: InviteCancel[] = [];
@@ -303,13 +333,14 @@ export function verifyInvitationEntry(raw: unknown, state: MembershipState, even
       unverified++;
     }
   }
+  const cancelledRecords = new Set(cancellations.flatMap((c) => (c.scope === 'join' && c.joiner_record_hash !== undefined ? [c.joiner_record_hash] : [])));
   const joins: JoinView[] = [];
   let live = 0;
   let added = false;
   const rawJoins = Array.isArray(entry['joins']) ? entry['joins'] : [];
   if (!Array.isArray(entry['joins'])) unverified++;
   for (const j of rawJoins.slice(0, MAX_JOINS)) {
-    const r = verifyJoin(j, inv, signer, events, nowMs);
+    const r = verifyJoin(j, inv, signer, events, cancelledRecords, nowMs);
     if (!r) {
       unverified++;
       continue;
@@ -329,6 +360,7 @@ export function verifyInvitationEntry(raw: unknown, state: MembershipState, even
     shortId: inv.invite_id.slice(0, SHORT),
     role: inv.role,
     inviterShortId: inv.inviter.slice(0, SHORT),
+    inviterCurrentOwner: signer.currentOwner,
     issuedMs: inv.iat,
     expiresMs: inv.exp,
     state: status,
