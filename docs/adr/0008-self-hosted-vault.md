@@ -272,9 +272,9 @@ option it could build without another session kind, and the spec records each:
   binding or migration (and no `wrangler.jsonc` change) is needed. Changing
   `VAULT_AUDIENCE` therefore starts an empty registry; it also invalidates every token,
   so nothing is lost that a fresh bootstrap does not restore.
-- **Recovery identity for the bootstrap key only.** Owner decision given in chat on
-  2026-12-14 after the review of the implementation, written here by an agent on the
-  owner's behalf; it keeps the accepted D3 text and replaces an earlier draft that gave
+- **Recovery identity for the bootstrap key only.** Implementation decision by an agent
+  after the isolated review (2026-12-14), not an owner decision; the owner may overrule
+  it on #236. It keeps the accepted D3 text and replaces an earlier draft that gave
   the recovery identity to every human key. Every `human` key, bootstrapped or
   owner-enrolled, mints `owner_key`, which carries `email_otp`'s recovery operations for
   a vault member. Only the bootstrap-enrolled key may take the recovery-identity path
