@@ -16,7 +16,7 @@ import { MCP_SCOPES, b64decode, b64decodeLength, utf8Decode, utf8Encode, type Mc
 import { inputResource, mcpResource } from '../env.js';
 import { ApiError } from '../http/errors.js';
 import { LIMITS } from '../limits.js';
-import { getIssuerKey } from './jwks.js';
+import { getIssuerKey, type InlineJwks } from './jwks.js';
 
 export const SCOPES = ['vault:read', 'vault:write'] as const;
 export type Scope = (typeof SCOPES)[number];
@@ -45,7 +45,7 @@ export interface VerifiedClaims {
 export interface TokenConfig {
   VAULT_ISSUER: string;
   VAULT_AUDIENCE: string;
-  VAULT_JWKS_JSON?: string;
+  VAULT_JWKS_JSON?: InlineJwks;
   VAULT_JWKS_URL?: string;
 }
 
