@@ -135,16 +135,21 @@ OAuth authorization server.
    - **Revocation source.** An owner-signed `akv1/issuer-revoke` document removes an
      enrolment; the bootstrap path can also revoke every enrolment at once (a new
      bootstrap secret resets the registry to the new key). A revoked key cannot mint, so
-     its access ends within 120 s. Removing a device from a vault's membership keeps
-     working as today, independently of the issuer.
+     its access ends within 120 s. Revocation cascades to every key the revoked key
+     enrolled, transitively, and an owner-signed list request shows every enrolled key.
+     Removing a device from a vault's membership keeps working as today, independently
+     of the issuer.
    - **Recovery.** A person who loses every device sets a new bootstrap secret (they
      control the Cloudflare account), enrols a fresh human key and runs the existing
-     `recover` flow with the recovery kit and password. As implemented, every `human`
-     key mints `owner_key` sessions, which carry `email_otp`'s recovery rights (see
+     `recover` flow with the recovery kit and password. The bootstrap-enrolled key is the
+     only standalone key allowed to take the recovery-identity path, as `email_otp` is
+     today. As implemented, every `human` key mints `owner_key` sessions with
+     `email_otp`'s recovery operations as a vault member, and only the bootstrap key's
+     tokens may take the recovery-identity path (see
      [implementation decisions](#implementation-decisions-2026-12-14)).
    - **New routes**, all under the standalone flag: `POST /v1/issuer/bootstrap`,
      `POST /v1/issuer/token`, `POST /v1/issuer/enrolments`,
-     `POST /v1/issuer/revocations`, `GET /.well-known/jwks.json`. They widen the REVIEW.md
+     `POST /v1/issuer/revocations`, `POST /v1/issuer/keys`, `GET /.well-known/jwks.json`. They widen the REVIEW.md
      endpoint row and need the same review as any new authentication route.
 4. **D4: What stays identical in both modes.**
    - **Zero knowledge.** The Worker still stores only ciphertext and the metadata
@@ -248,7 +253,7 @@ request, not here. What changes:
 - D2 is documented now in the [self-host guide](../operations/self-host.md) as a preview;
   the client side still relies on `AGENTKIT_REGISTRY_URL` and the hidden
   `--vault-origin` flag until D5 ships.
-- D3 adds an issuer object, five routes, one session kind and two Worker secrets, each
+- D3 adds an issuer object, six routes, one session kind and two Worker secrets, each
   with spec text, vectors (TypeScript and Go) and threat-model rows in its pull request.
 - The Docker e2e gains a standalone-mode run, as the issue requires.
 - Hosted sync on `vault.agentkit.best` is unchanged; it stays the convenience option.
@@ -267,13 +272,22 @@ option it could build without another session kind, and the spec records each:
   binding or migration (and no `wrangler.jsonc` change) is needed. Changing
   `VAULT_AUDIENCE` therefore starts an empty registry; it also invalidates every token,
   so nothing is lost that a fresh bootstrap does not restore.
-- **Recovery identity for every human key.** The proposal limited the recovery-identity
-  path to the bootstrap-enrolled key. Enforcing that would need a second human session
-  kind, which the owner did not decide; the owner did decide that `owner_key` carries
-  `email_otp`'s recovery rights. Every `human` key, bootstrapped or owner-enrolled,
-  therefore mints `owner_key`. The difference protects nothing measurable: only an
-  active human key can enrol a human key, and any human owner device can already read
-  the recovery bundle as a member. Revoking a key at the issuer stops it within 120 s.
+- **Recovery identity for the bootstrap key only.** Owner decision given in chat on
+  2026-12-14 after the review of the implementation, written here by an agent on the
+  owner's behalf; it keeps the accepted D3 text and replaces an earlier draft that gave
+  the recovery identity to every human key. Every `human` key, bootstrapped or
+  owner-enrolled, mints `owner_key`, which carries `email_otp`'s recovery operations for
+  a vault member. Only the bootstrap-enrolled key may take the recovery-identity path
+  (the non-member bundle and membership reads, and recovery enrollment, spec §3.5): its
+  tokens carry the claim `recovery_identity: true`, an owner-enrolled key's carry
+  `false`, and the Worker refuses the latter there with `403`. So a key enrolled from a
+  stolen device cannot fetch the sealed recovery bundle for offline guessing unless it
+  is already a vault member.
+- **Cascading revocation and a key list.** Revoking a key revokes every key it enrolled,
+  transitively, in one transaction, and an owner-signed `POST /v1/issuer/keys` lists
+  every stored key with how and by whom it was enrolled. After a suspected compromise
+  of a human key the remedy is still a bootstrap reset, which revokes every key,
+  including any the owner has not noticed.
 - **Session kinds by mode.** A standalone deployment accepts only `owner_key` and
   `machine`; an external-issuer deployment refuses `owner_key`, so no hosted session
   widens.
@@ -281,8 +295,12 @@ option it could build without another session kind, and the spec records each:
   bootstrap secret is set, like the operator restore route. Bootstrap, enrolment and
   mint also require a working signing key, so a misconfigured deployment enrols
   nothing.
-- **Kill switch.** It refuses bootstrap, enrolment and mint; revocation and the JWKS stay
-  available, like the revocation webhook.
+- **Kill switch.** It refuses bootstrap, enrolment and mint, and is checked first;
+  revocation, the key list and the JWKS stay available, like the revocation webhook.
+- **Rate limits.** The issuer routes carry no in-Worker request budget; their abuse
+  costs availability only, and the guide recommends a Cloudflare rate-limiting rule on
+  `/v1/issuer/*`. Enrolment and revocation answer an unknown signer and a bad signature
+  alike, so they do not reveal which device IDs are enrolled.
 - **Document lifetime.** Enrolment and revocation documents are valid for at most 600 s
   with 60 s of skew; requests (bootstrap, token) carry a `ts` within ±60 s.
 - **Signing key and rotation.** The `kid` is the key's RFC 7638 thumbprint. The previous

@@ -11,6 +11,9 @@
  *     sig = Ed25519(enrolled human key `by`) under "akv1/issuer-enroll"
  *   revoke:    {"v":1,"type":"issuer_revoke","aud","by","did","iat","exp","sig"}
  *     sig = Ed25519(enrolled human key `by`) under "akv1/issuer-revoke"
+ *   list:      {"v":1,"type":"issuer_list","aud","sign_pub","ts","sig"}
+ *     sig = Ed25519(sign_pub's key) under "akv1/issuer-list"; the signer names itself by
+ *     its public key, so the signature is checked before any registry lookup
  *   token request (the body the CLI already sends ak-web): {"sign_pub","scope","ts","sig"}
  *     sig = Ed25519(sign_pub's key) under "akv1/vault-token-request" over
  *           cjson({aud, scope, sid, sign_pub, ts}), sid = the key's enrolment ID
@@ -33,12 +36,17 @@ export const ISSUER_CONTEXT = {
   bootstrap: 'akv1/issuer-bootstrap',
   enroll: 'akv1/issuer-enroll',
   revoke: 'akv1/issuer-revoke',
+  list: 'akv1/issuer-list',
   tokenRequest: 'akv1/vault-token-request',
 } as const;
 
 /** Key kinds a standalone issuer enrols (closed set). */
 export const ISSUER_KEY_KINDS = ['human', 'machine'] as const;
 export type IssuerKeyKind = (typeof ISSUER_KEY_KINDS)[number];
+
+/** How a key entered the registry: the operator's bootstrap or an owner-signed enrolment. */
+export const ISSUER_KEY_VIAS = ['bootstrap', 'enroll'] as const;
+export type IssuerKeyVia = (typeof ISSUER_KEY_VIAS)[number];
 
 /** Scopes a token request may ask for (spec §9 item 1). */
 export const ISSUER_TOKEN_SCOPES = ['vault:read', 'vault:write'] as const;
@@ -57,6 +65,7 @@ const BOOTSTRAP_KEYS = ['v', 'type', 'aud', 'sign_pub', 'ts', 'mac', 'sig'] as c
 const ENROLL_KEYS = ['v', 'type', 'aud', 'by', 'sign_pub', 'kind', 'iat', 'exp', 'sig'] as const;
 const REVOKE_KEYS = ['v', 'type', 'aud', 'by', 'did', 'iat', 'exp', 'sig'] as const;
 const TOKEN_REQUEST_KEYS = ['sign_pub', 'scope', 'ts', 'sig'] as const;
+const LIST_KEYS = ['v', 'type', 'aud', 'sign_pub', 'ts', 'sig'] as const;
 
 export interface IssuerBootstrapDoc {
   v: 1;
@@ -88,6 +97,15 @@ export interface IssuerRevokeDoc {
   did: string;
   iat: number;
   exp: number;
+  sig: string;
+}
+
+export interface IssuerListDoc {
+  v: 1;
+  type: 'issuer_list';
+  aud: string;
+  sign_pub: string;
+  ts: number;
   sig: string;
 }
 
@@ -255,6 +273,55 @@ export function verifyIssuerSigned(doc: IssuerEnrollDoc | IssuerRevokeDoc, signe
   if (deviceIdFromSignPub(asB64(signerPub, 'signer sign_pub', 32)) !== doc.by) fail('bad_request', 'signer is not the key named by `by`');
   const context = doc.type === 'issuer_enroll' ? ISSUER_CONTEXT.enroll : ISSUER_CONTEXT.revoke;
   if (!verifyDetached(context, doc, doc.sig, signerPub)) fail('invalid_signature', `${doc.type}: signature verification failed`);
+}
+
+// ---------------------------------------------------------------- list
+
+/** Sign a key-list request with an enrolled human key's seed. */
+export function signIssuerList(seed: Uint8Array, args: { aud: string; ts: number }): IssuerListDoc {
+  const signPub = b64encode(signKeyPairFromSeed(seed).publicKey);
+  const unsigned = { v: 1 as const, type: 'issuer_list' as const, aud: args.aud, sign_pub: signPub, ts: args.ts };
+  return { ...unsigned, sig: signDetached(ISSUER_CONTEXT.list, unsigned, seed) };
+}
+
+/**
+ * Parse and verify a key-list request: shape, version, type and audience
+ * (`bad_request`/`unsupported_version`), `ts` within ±60 s (`unauthorized`), then the
+ * signature by `sign_pub` (`invalid_signature`). Returns the document and the signer's
+ * device ID, which the caller then requires to be an active human key.
+ */
+export function verifyIssuerList(value: unknown, opts: { aud: string; now: number }): { doc: IssuerListDoc; did: string } {
+  const what = 'issuer_list';
+  const obj: Obj = asObject(value, what);
+  exactKeys(obj, LIST_KEYS, what);
+  checkVersion(obj, what);
+  if (obj['type'] !== 'issuer_list') fail('bad_request', `${what}.type is wrong`);
+  const aud = checkAud(obj['aud'], opts.aud, what);
+  const did = keyId(obj['sign_pub'], `${what}.sign_pub`);
+  const ts = asInt(obj['ts'], `${what}.ts`);
+  const sig = asB64(obj['sig'], `${what}.sig`, 64);
+  checkTs(ts, opts.now, what);
+  const doc: IssuerListDoc = { v: 1, type: 'issuer_list', aud, sign_pub: obj['sign_pub'] as string, ts, sig };
+  const { sig: _sig, ...unsigned } = doc;
+  if (!verifyDetached(ISSUER_CONTEXT.list, unsigned, sig, doc.sign_pub)) fail('invalid_signature', `${what}: signature verification failed`);
+  return { doc, did };
+}
+
+// ---------------------------------------------------------------- minted tokens
+
+/**
+ * The session claims of a token minted for a key of `kind` that entered the registry
+ * by `via` (spec §9.9): a `human` key gets `owner_key` and a `recovery_identity` flag
+ * that is true only for the bootstrap-enrolled key (only it may take the
+ * recovery-identity path of §3.5); a `machine` key gets `machine` and no flag. A
+ * `machine` key never comes from a bootstrap (`bad_request`).
+ */
+export function issuerSessionClaims(kind: IssuerKeyKind, via: IssuerKeyVia): { session_kind: 'owner_key'; recovery_identity: boolean } | { session_kind: 'machine' } {
+  asEnum(kind, ISSUER_KEY_KINDS, 'kind');
+  asEnum(via, ISSUER_KEY_VIAS, 'via');
+  if (kind === 'human') return { session_kind: 'owner_key', recovery_identity: via === 'bootstrap' };
+  if (via === 'bootstrap') fail('bad_request', 'a bootstrap key is always human');
+  return { session_kind: 'machine' };
 }
 
 // ---------------------------------------------------------------- token request

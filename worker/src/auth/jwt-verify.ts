@@ -44,6 +44,17 @@ export function hasRecoveryRights(kind: SessionKind): boolean {
   return kind === 'email_otp' || kind === 'owner_key';
 }
 
+/**
+ * Whether a session may take the recovery-identity path of spec §3.5 (the non-member
+ * bundle and membership reads, and recovery enrollment): an `email_otp` session, or an
+ * `owner_key` session whose token says `recovery_identity: true`, which a standalone
+ * issuer mints only for its bootstrap-enrolled key (spec §9.9). Owner-enrolled human
+ * keys keep the member recovery operations of §9 item 4 but not this path.
+ */
+export function mayTakeRecoveryIdentity(claims: Pick<VerifiedClaims, 'kind' | 'recoveryIdentity'>): boolean {
+  return claims.kind === 'email_otp' || (claims.kind === 'owner_key' && claims.recoveryIdentity === true);
+}
+
 export interface VerifiedClaims {
   sub: string;
   sid: string;
@@ -53,6 +64,8 @@ export interface VerifiedClaims {
   exp: number;
   scope: Scope[];
   kind: SessionKind;
+  /** `owner_key` only: the token's `recovery_identity` claim was `true` (the bootstrap key). */
+  recoveryIdentity?: true;
 }
 
 export interface TokenConfig {
@@ -177,7 +190,8 @@ export async function verifyToken(token: string, config: TokenConfig, nowMs = Da
   } catch {
     deny();
   }
-  return {
+  const kind = parseSessionKind(claims['session_kind'], standaloneIssuer(config));
+  const verified: VerifiedClaims = {
     sub: boundedString(claims['sub']),
     sid: boundedString(claims['sid']),
     did,
@@ -185,8 +199,16 @@ export async function verifyToken(token: string, config: TokenConfig, nowMs = Da
     iat,
     exp,
     scope: parseScope(claims['scope']),
-    kind: parseSessionKind(claims['session_kind'], standaloneIssuer(config)),
+    kind,
   };
+  // An `owner_key` token must say whether it may take the recovery-identity path (spec
+  // §9.9); a missing or non-boolean claim is refused. Other kinds ignore the claim.
+  if (kind === 'owner_key') {
+    const flag = claims['recovery_identity'];
+    if (typeof flag !== 'boolean') deny();
+    if (flag) verified.recoveryIdentity = true;
+  }
+  return verified;
 }
 
 /** Claims of a verified MCP access token (spec §9.8). It has no `did` and no `session_kind`. */

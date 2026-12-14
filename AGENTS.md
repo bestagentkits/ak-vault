@@ -65,7 +65,7 @@ Node 22+ and pnpm (version pinned in `package.json`) are required.
   (a non-member sandbox's lease identity on its four routes, a human `owner`/`editor`
   device for list, get, grant and revoke, behind `VAULT_LEASES_ENABLED`,
   [ADR 0007](./docs/adr/0007-sandbox-secret-leases.md)), and the standalone issuer
-  routes `/v1/issuer/{bootstrap,enrolments,revocations,token}` and
+  routes `/v1/issuer/{bootstrap,enrolments,revocations,keys,token}` and
   `/.well-known/jwks.json` (self-hosted deployments only, behind
   `VAULT_ISSUER_MODE`, [ADR 0008](./docs/adr/0008-self-hosted-vault.md)) are the only new
   routes, each with the auth REVIEW.md lists;

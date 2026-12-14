@@ -12,7 +12,9 @@ import {
   applyIssuerSchema,
   bootstrapIssuer,
   enrollIssuerKey,
+  listIssuerKeys,
   revokeIssuerKey,
+  type IssuerKeyListing,
   type IssuerKeyRecord,
   type IssuerKind,
   type IssuerOutcome,
@@ -45,6 +47,7 @@ const EVENT_ID_TTL_MS = 15 * 60_000;
 
 export class RevocationRegistry extends DurableObject<Env> {
   private readonly sql: SqlStorage;
+  private issuerSchemaReady = false;
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
@@ -56,28 +59,46 @@ export class RevocationRegistry extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS webhook_events_expiry ON webhook_events (expires_at);
     `);
-    // Standalone issuer tables (spec §9.9); used only by the `issuer:<audience>` instance.
-    applyIssuerSchema(this.sql);
+  }
+
+  /**
+   * Standalone issuer tables (spec §9.9), created on the first issuer call only, so the
+   * hosted registry instances, which never serve as an issuer, get none.
+   */
+  private issuerSql(): SqlStorage {
+    if (!this.issuerSchemaReady) {
+      applyIssuerSchema(this.sql);
+      this.issuerSchemaReady = true;
+    }
+    return this.sql;
   }
 
   /** Standalone issuer: the enrolled, unrevoked key `did`, or null. */
   issuerKey(did: string): IssuerKeyRecord | null {
-    return activeIssuerKey(this.sql, did);
+    return activeIssuerKey(this.issuerSql(), did);
   }
 
   /** Standalone issuer: bootstrap with a verified, unused secret (by hash). */
   issuerBootstrap(args: { secretHash: string; did: string; signPub: string; nowMs: number }): IssuerOutcome<{ sub: string; reset: boolean }> {
-    return this.ctx.storage.transactionSync(() => bootstrapIssuer(this.sql, args));
+    const sql = this.issuerSql();
+    return this.ctx.storage.transactionSync(() => bootstrapIssuer(sql, args));
   }
 
   /** Standalone issuer: enrol a key under a verified owner-signed document. */
   issuerEnroll(args: { by: string; did: string; signPub: string; kind: IssuerKind; nowMs: number }): IssuerOutcome<{ sub: string }> {
-    return this.ctx.storage.transactionSync(() => enrollIssuerKey(this.sql, args));
+    const sql = this.issuerSql();
+    return this.ctx.storage.transactionSync(() => enrollIssuerKey(sql, args));
   }
 
-  /** Standalone issuer: revoke a key under a verified owner-signed document. */
-  issuerRevoke(args: { by: string; did: string; nowMs: number }): IssuerOutcome<{ revoked: boolean }> {
-    return this.ctx.storage.transactionSync(() => revokeIssuerKey(this.sql, args));
+  /** Standalone issuer: revoke a key and every key it enrolled, under a verified owner-signed document. */
+  issuerRevoke(args: { by: string; did: string; nowMs: number }): IssuerOutcome<{ revoked: boolean; cascaded: number }> {
+    const sql = this.issuerSql();
+    return this.ctx.storage.transactionSync(() => revokeIssuerKey(sql, args));
+  }
+
+  /** Standalone issuer: every stored key, for a verified active human key `by`. */
+  issuerList(args: { by: string }): IssuerOutcome<{ keys: IssuerKeyListing[] }> {
+    return listIssuerKeys(this.issuerSql(), args);
   }
 
   /** True when the session, the device, or a token this old for `sub` is revoked. */

@@ -5,19 +5,27 @@
  *   POST /v1/issuer/bootstrap    operator-authorized first (or reset) human key; `404`
  *                                unless `VAULT_BOOTSTRAP_SECRET` is set
  *   POST /v1/issuer/enrolments   owner-signed `issuer_enroll` document
- *   POST /v1/issuer/revocations  owner-signed `issuer_revoke` document
+ *   POST /v1/issuer/revocations  owner-signed `issuer_revoke` document (cascades)
+ *   POST /v1/issuer/keys         owner-signed `issuer_list` request -> every stored key
  *   POST /v1/issuer/token        signed token request -> short-lived vault token
  *   GET  /.well-known/jwks.json  the public halves of the issuer keys
  *
  * Every document is self-authenticating (an HMAC under the operator's secret, or an
  * Ed25519 signature by an enrolled key), so none takes a bearer token. The kill switch
- * refuses bootstrap, enrolment and mint (`503 sync_disabled`); revocation and the JWKS
- * stay available, like the revocation webhook. The issuer never adds a vault member:
+ * refuses bootstrap, enrolment and mint (`503 sync_disabled`), and is checked first;
+ * revocation, the key list and the JWKS stay available, like the revocation webhook.
+ * Enrolment and revocation documents name their signer by device ID, so the registry
+ * lookup comes before the signature; an unknown, revoked or machine signer and a
+ * signature that does not verify then get one answer (`403`), so the routes do not
+ * reveal which device IDs are enrolled. The key list and the token request carry the
+ * signer's public key and are verified before any registry call. The issuer never adds a vault member:
  * a token only authenticates a device to the §9 pipeline, which still requires
  * owner-signed membership. Errors carry stable codes and echo nothing.
  */
 import {
+  isAkvError,
   issuerBootstrapSecretHash,
+  issuerSessionClaims,
   ISSUER_BOOTSTRAP_SECRET_MIN_LENGTH,
   parseIssuerEnroll,
   parseIssuerRevoke,
@@ -27,6 +35,7 @@ import {
   utf8Decode,
   VAULT_TOKEN_SHORT_MAX_SECONDS,
   verifyIssuerBootstrap,
+  verifyIssuerList,
   verifyIssuerSigned,
   verifyVaultTokenRequest,
 } from '@ak-vault/protocol';
@@ -35,7 +44,7 @@ import { standaloneIssuer, type Env } from '../env.js';
 import { ApiError, okResult, type ApiResult } from '../http/errors.js';
 import { readBodyCapped } from '../http/read-body-capped.js';
 import type { RevocationRegistry } from '../revocation/revocation-registry.js';
-import type { IssuerKeyRecord, IssuerOutcome } from '../revocation/standalone-issuer-store.js';
+import type { IssuerKeyListing, IssuerKeyRecord, IssuerOutcome } from '../revocation/standalone-issuer-store.js';
 import type { RouteInfo } from './api-handler.js';
 import { syncEnabled } from './meta-routes.js';
 
@@ -82,11 +91,28 @@ async function readJson(request: Request): Promise<unknown> {
 
 const nowSeconds = (nowMs: number) => Math.floor(nowMs / 1000);
 
+/**
+ * Look up the signer `by` of an enrolment or revocation document and verify its
+ * signature. An unknown, revoked or machine signer and a bad signature are one answer
+ * (`403 forbidden`), so the route is not an oracle for enrolled device IDs.
+ */
+async function requireHumanSigner(stub: DurableObjectStub<RevocationRegistry>, doc: Parameters<typeof verifyIssuerSigned>[0]): Promise<void> {
+  const signer = await lookup(stub, doc.by);
+  if (!signer || signer.kind !== 'human') throw new ApiError('forbidden');
+  try {
+    verifyIssuerSigned(doc, signer.sign_pub);
+  } catch (err) {
+    if (isAkvError(err) && err.code === 'invalid_signature') throw new ApiError('forbidden');
+    throw err;
+  }
+}
+
 async function bootstrap(request: Request, env: IssuerEnv, nowMs: number): Promise<ApiResult> {
+  // The kill switch first, so with sync off the route does not tell whether a secret is set.
+  if (!syncEnabled(env)) throw new ApiError('sync_disabled');
   const secret = env.VAULT_BOOTSTRAP_SECRET;
   // Off unless the operator set a secret: then the route cannot be told from an unknown path.
   if (typeof secret !== 'string' || secret.length < ISSUER_BOOTSTRAP_SECRET_MIN_LENGTH) throw new ApiError('not_found');
-  if (!syncEnabled(env)) throw new ApiError('sync_disabled');
   await standaloneKeys(env); // a deployment that cannot mint enrols nothing
   const { doc, did } = verifyIssuerBootstrap(await readJson(request), secret, { aud: env.VAULT_AUDIENCE, now: nowSeconds(nowMs) });
   const stub = registry(env);
@@ -99,9 +125,7 @@ async function enrol(request: Request, env: IssuerEnv, nowMs: number): Promise<A
   await standaloneKeys(env);
   const { doc, did } = parseIssuerEnroll(await readJson(request), { aud: env.VAULT_AUDIENCE, now: nowSeconds(nowMs) });
   const stub = registry(env);
-  const signer = await lookup(stub, doc.by);
-  if (!signer || signer.kind !== 'human') throw new ApiError('forbidden');
-  verifyIssuerSigned(doc, signer.sign_pub);
+  await requireHumanSigner(stub, doc);
   const value = await settle<{ sub: string }>(() => stub.issuerEnroll({ by: doc.by, did, signPub: doc.sign_pub, kind: doc.kind, nowMs }));
   return okResult({ sub: value.sub, did, enrolment_id: did, kind: doc.kind });
 }
@@ -109,11 +133,17 @@ async function enrol(request: Request, env: IssuerEnv, nowMs: number): Promise<A
 async function revoke(request: Request, env: IssuerEnv, nowMs: number): Promise<ApiResult> {
   const doc = parseIssuerRevoke(await readJson(request), { aud: env.VAULT_AUDIENCE, now: nowSeconds(nowMs) });
   const stub = registry(env);
-  const signer = await lookup(stub, doc.by);
-  if (!signer || signer.kind !== 'human') throw new ApiError('forbidden');
-  verifyIssuerSigned(doc, signer.sign_pub);
-  const value = await settle<{ revoked: boolean }>(() => stub.issuerRevoke({ by: doc.by, did: doc.did, nowMs }));
-  return okResult({ did: doc.did, revoked: value.revoked });
+  await requireHumanSigner(stub, doc);
+  const value = await settle<{ revoked: boolean; cascaded: number }>(() => stub.issuerRevoke({ by: doc.by, did: doc.did, nowMs }));
+  return okResult({ did: doc.did, revoked: value.revoked, cascaded: value.cascaded });
+}
+
+async function list(request: Request, env: IssuerEnv, nowMs: number): Promise<ApiResult> {
+  // The request names its signer by public key, so the signature is checked before the registry.
+  const { did } = verifyIssuerList(await readJson(request), { aud: env.VAULT_AUDIENCE, now: nowSeconds(nowMs) });
+  const stub = registry(env);
+  const value = await settle<{ keys: IssuerKeyListing[] }>(() => stub.issuerList({ by: did }));
+  return okResult({ keys: value.keys });
 }
 
 async function mint(request: Request, env: IssuerEnv, nowMs: number): Promise<ApiResult> {
@@ -136,7 +166,8 @@ async function mint(request: Request, env: IssuerEnv, nowMs: number): Promise<Ap
     did,
     jti: randomId(),
     scope,
-    session_kind: key.kind === 'human' ? 'owner_key' : 'machine',
+    // `owner_key` for a human key, with `recovery_identity` true only for the bootstrap key.
+    ...issuerSessionClaims(key.kind, key.via),
     iat: now,
     nbf: now,
     exp: now + STANDALONE_TOKEN_LIFETIME_SECONDS,
@@ -148,6 +179,7 @@ const ROUTES: Record<string, (request: Request, env: IssuerEnv, nowMs: number) =
   bootstrap,
   enrolments: enrol,
   revocations: revoke,
+  keys: list,
   token: mint,
 };
 

@@ -1,17 +1,20 @@
-/** Standalone issuer vectors (spec §9.9): bootstrap, enrolment, revocation and token-request documents, and every refusal. */
+/** Standalone issuer vectors (spec §9.9): bootstrap, enrolment, revocation, key-list and token-request documents, minted session claims, and every refusal. */
 import { describe, expect, it } from 'vitest';
 import {
   b64decode,
   issuerBootstrapSecretHash,
+  issuerSessionClaims,
   p256JwkThumbprint,
   parseIssuerEnroll,
   parseIssuerRevoke,
   parseVaultTokenRequest,
   signIssuerBootstrap,
   signIssuerEnroll,
+  signIssuerList,
   signIssuerRevoke,
   signVaultTokenRequest,
   verifyIssuerBootstrap,
+  verifyIssuerList,
   verifyIssuerSigned,
   verifyVaultTokenRequest,
 } from '../src/index.js';
@@ -52,6 +55,24 @@ describe('issuer.json', () => {
     const parsed = parseVaultTokenRequest(c.body, { now: c.now });
     expect(parsed.did).toBe(signer.did);
     verifyVaultTokenRequest(parsed.body, { aud, sid: c.sid });
+  });
+
+  it.each(named(v.list_requests))('reproduces and verifies key-list request %s', (_n, c) => {
+    const signer = key(c.signer);
+    expect(signIssuerList(b64decode(signer.sign_seed), { aud, ts: c.doc.ts })).toEqual(c.doc);
+    expect(verifyIssuerList(c.doc, { aud, now: c.now }).did).toBe(c.did);
+  });
+
+  it.each(named(v.session_claims))('derives minted session claims %s', (_n, c) => {
+    expect(issuerSessionClaims(c.kind, c.via)).toEqual(c.claims);
+  });
+
+  it.each(named(v.session_claims_invalid))('refuses session claims %s', (_n, c) => {
+    expectCode(() => issuerSessionClaims(c.kind, c.via), c.expect_error);
+  });
+
+  it.each(named(v.list_invalid))('refuses key-list request %s', (_n, c) => {
+    expectCode(() => verifyIssuerList(c.doc, { aud, now: c.now }), c.expect_error);
   });
 
   it('computes RFC 7638 thumbprints', () => {

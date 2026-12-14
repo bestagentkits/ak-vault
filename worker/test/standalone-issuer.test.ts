@@ -1,11 +1,13 @@
 /**
  * Standalone issuer mode (spec §9.9, ADR 0008 D3): the flag, the fail-closed
  * configuration checks, bootstrap, owner-signed enrolment and revocation, the token
- * mint, the `owner_key` session kind and its recovery rights, signing-key rotation,
- * and a refusal for every check. Each test uses its own deployment audience, so each
+ * mint, the `owner_key` session kind and its recovery rights (the recovery-identity
+ * path for the bootstrap key only), cascading revocation, the owner-signed key list,
+ * signing-key rotation, and a refusal for every check. Each test uses its own deployment audience, so each
  * gets its own issuer registry.
  */
 import { env } from 'cloudflare:workers';
+import { runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import {
   b64decode,
@@ -15,6 +17,7 @@ import {
   signDetached,
   signIssuerBootstrap,
   signIssuerEnroll,
+  signIssuerList,
   signIssuerRevoke,
   signKeyPairFromSeed,
   signVaultTokenRequest,
@@ -108,6 +111,10 @@ async function revoke(d: Deployment, by: Key, did: string, envOverride: Partial<
   return json(await post(d, 'revocations', signIssuerRevoke(by.seed, { aud: d.aud, did, iat, exp: iat + 300 }), envOverride));
 }
 
+async function listKeys(d: Deployment, by: Key, envOverride: Partial<Env> = {}, opts: { ts?: number } = {}) {
+  return json(await post(d, 'keys', signIssuerList(by.seed, { aud: d.aud, ts: opts.ts ?? nowS() }), envOverride));
+}
+
 async function mint(d: Deployment, key: Key, envOverride: Partial<Env> = {}, opts: { sid?: string; ts?: number } = {}) {
   return json(await post(d, 'token', signVaultTokenRequest(key.seed, { aud: d.aud, sid: opts.sid ?? key.did, scope: ['vault:read', 'vault:write'], ts: opts.ts ?? nowS() }), envOverride));
 }
@@ -131,7 +138,7 @@ describe('standalone issuer: flag and configuration', () => {
     it(`mode ${JSON.stringify(mode)} hides every issuer route and keeps meta unchanged`, async () => {
       const d = deployment({ VAULT_ISSUER_MODE: mode as string });
       const key = newKey();
-      for (const name of ['bootstrap', 'enrolments', 'revocations', 'token', 'unknown']) {
+      for (const name of ['bootstrap', 'enrolments', 'revocations', 'keys', 'token', 'unknown']) {
         const res = await json(await post(d, name, {}));
         expect(res.status).toBe(404);
         expect(res.body.error.code).toBe('not_found');
@@ -257,12 +264,15 @@ describe('standalone issuer: bootstrap', () => {
     expect((await bootstrap(d, owner)).status).toBe(200);
   });
 
-  it('is refused by the kill switch without using the secret', async () => {
+  it('is refused by the kill switch without using the secret, and then does not tell whether a secret is set', async () => {
     const d = deployment();
     const owner = newKey();
     const off = await json(await post(d, 'bootstrap', signIssuerBootstrap(owner.seed, d.secret, { aud: d.aud, ts: nowS() }), { VAULT_SYNC_ENABLED: 'false' }));
     expect(off.status).toBe(503);
     expect(off.body.error.code).toBe('sync_disabled');
+    const unset = await json(await post(d, 'bootstrap', {}, { VAULT_SYNC_ENABLED: 'false', VAULT_BOOTSTRAP_SECRET: undefined as unknown as string }));
+    expect(unset.status).toBe(503);
+    expect(unset.body.error.code).toBe('sync_disabled');
     expect((await bootstrap(d, owner)).status).toBe(200);
   });
 
@@ -296,7 +306,7 @@ describe('standalone issuer: token mint', () => {
     expect(res.status).toBe(200);
     expect(res.body).toMatchObject({ token_type: 'Bearer', expires_in: 120, did: owner.did, scope: 'vault:read vault:write' });
     const c = claimsOf(res.body.access_token);
-    expect(c).toMatchObject({ iss: d.aud, aud: d.aud, sub: boot.body.sub, sid: owner.did, did: owner.did, session_kind: 'owner_key', scope: 'vault:read vault:write' });
+    expect(c).toMatchObject({ iss: d.aud, aud: d.aud, sub: boot.body.sub, sid: owner.did, did: owner.did, session_kind: 'owner_key', recovery_identity: true, scope: 'vault:read vault:write' });
     expect((c['exp'] as number) - (c['iat'] as number)).toBe(120);
     expect(c['nbf']).toBe(c['iat']);
   });
@@ -338,9 +348,15 @@ describe('standalone issuer: token mint', () => {
     expect((await fx.get(fx.owner, '/membership', { token: foreign, env: d2.env })).status).toBe(401);
     // Only the two kinds a standalone issuer mints are accepted, even under the issuer's own key.
     const t = nowS();
-    const signed = (kind: string) =>
-      signStandaloneJwt(d2.env as Env, { iss: d.aud, aud: d.aud, sub: boot.body.sub, sid: ownerKey.did, did: ownerKey.did, jti: randomId(), scope: 'vault:read', session_kind: kind, iat: t, nbf: t, exp: t + 120 });
-    expect((await fx.get(fx.owner, '/membership', { token: await signed('owner_key'), env: d2.env })).status).toBe(200);
+    const signed = (kind: string, extra: Record<string, unknown> = {}) =>
+      signStandaloneJwt(d2.env as Env, { iss: d.aud, aud: d.aud, sub: boot.body.sub, sid: ownerKey.did, did: ownerKey.did, jti: randomId(), scope: 'vault:read', session_kind: kind, iat: t, nbf: t, exp: t + 120, ...extra });
+    expect((await fx.get(fx.owner, '/membership', { token: await signed('owner_key', { recovery_identity: false }), env: d2.env })).status).toBe(200);
+    expect((await fx.get(fx.owner, '/membership', { token: await signed('owner_key', { recovery_identity: true }), env: d2.env })).status).toBe(200);
+    expect((await fx.get(fx.owner, '/membership', { token: await signed('machine'), env: d2.env })).status).toBe(200);
+    // An owner_key token must say whether it may take the recovery-identity path.
+    for (const flag of [undefined, 'true', 1, null]) {
+      expect((await fx.get(fx.owner, '/membership', { token: await signed('owner_key', { recovery_identity: flag }), env: d2.env })).status).toBe(401);
+    }
     for (const kind of ['email_otp', 'api_key_device', 'browser', 'input', 'unknown']) {
       expect((await fx.get(fx.owner, '/membership', { token: await signed(kind), env: d2.env })).status).toBe(401);
     }
@@ -379,8 +395,12 @@ describe('standalone issuer: enrolment and revocation', () => {
     expect(e1.body).toMatchObject({ did: laptop.did, enrolment_id: laptop.did, kind: 'human', sub: boot.body.sub });
     // An enrolled human key enrols too.
     expect((await enrol(d, laptop, ci, 'machine')).status).toBe(200);
-    expect(claimsOf((await mint(d, laptop)).body.access_token)['session_kind']).toBe('owner_key');
-    expect(claimsOf((await mint(d, ci)).body.access_token)['session_kind']).toBe('machine');
+    // Every human key mints owner_key; only the bootstrap key's tokens may take the recovery-identity path.
+    expect(claimsOf((await mint(d, owner)).body.access_token)).toMatchObject({ session_kind: 'owner_key', recovery_identity: true });
+    expect(claimsOf((await mint(d, laptop)).body.access_token)).toMatchObject({ session_kind: 'owner_key', recovery_identity: false });
+    const machine = claimsOf((await mint(d, ci)).body.access_token);
+    expect(machine['session_kind']).toBe('machine');
+    expect(machine).not.toHaveProperty('recovery_identity');
   });
 
   it('refuses enrolment by a machine, unknown or revoked key, a repeat, a revoked key, an expired or forged document and the kill switch', async () => {
@@ -398,8 +418,14 @@ describe('standalone issuer: enrolment and revocation', () => {
     const expired = signIssuerEnroll(owner.seed, { aud: d.aud, signPub: newKey().pub, kind: 'human', iat, exp: iat + 300 });
     expect((await json(await post(d, 'enrolments', expired))).status).toBe(401);
     const now = nowS();
+    // A bad signature by a known signer gets the same answer as an unknown signer, so the
+    // route does not reveal which device IDs are enrolled.
     const forged = { ...signIssuerEnroll(newKey().seed, { aud: d.aud, signPub: newKey().pub, kind: 'human', iat: now, exp: now + 60 }), by: owner.did };
-    expect((await json(await post(d, 'enrolments', forged))).body.error.code).toBe('invalid_signature');
+    const forgedRes = await json(await post(d, 'enrolments', forged));
+    const unknownRes = await enrol(d, newKey(), newKey(), 'human');
+    expect(forgedRes).toEqual(unknownRes);
+    expect(forgedRes.status).toBe(403);
+    expect(forgedRes.body.error.code).toBe('forbidden');
     expect((await enrol(d, owner, newKey(), 'human', { VAULT_SYNC_ENABLED: 'false' })).body.error.code).toBe('sync_disabled');
     // A revoked key never comes back and can no longer enrol.
     const laptop = newKey();
@@ -423,18 +449,108 @@ describe('standalone issuer: enrolment and revocation', () => {
     expect((await revoke(d, owner, newKey().did)).status).toBe(404);
     const res = await revoke(d, owner, laptop.did, { VAULT_SYNC_ENABLED: 'false' });
     expect(res.status).toBe(200);
-    expect(res.body).toEqual({ did: laptop.did, revoked: true });
+    expect(res.body).toEqual({ did: laptop.did, revoked: true, cascaded: 0 });
     expect((await mint(d, laptop)).status).toBe(403);
     expect((await revoke(d, owner, laptop.did)).body.revoked).toBe(false);
     expect((await revoke(d, laptop, ci.did)).status).toBe(403);
+    // A forged revocation by a known signer is answered like one by an unknown signer.
+    const now = nowS();
+    const forged = { ...signIssuerRevoke(newKey().seed, { aud: d.aud, did: ci.did, iat: now, exp: now + 60 }), by: owner.did };
+    const forgedRes = await json(await post(d, 'revocations', forged));
+    expect(forgedRes.status).toBe(403);
+    expect(forgedRes.body.error.code).toBe('forbidden');
     // A key may revoke itself.
     expect((await revoke(d, owner, owner.did)).status).toBe(200);
     expect((await mint(d, owner)).status).toBe(403);
   });
+
+  it('cascades a revocation to every key the revoked key enrolled, transitively', async () => {
+    const d = deployment();
+    const owner = newKey();
+    const laptop = newKey();
+    const phone = newKey();
+    const attacker = newKey();
+    const attackerBot = newKey();
+    const ci = newKey();
+    await bootstrap(d, owner);
+    await enrol(d, owner, laptop, 'human');
+    await enrol(d, owner, phone, 'human');
+    // A stolen laptop enrols the attacker's key, which enrols a machine key of its own.
+    expect((await enrol(d, laptop, attacker, 'human')).status).toBe(200);
+    expect((await enrol(d, attacker, attackerBot, 'machine')).status).toBe(200);
+    expect((await enrol(d, phone, ci, 'machine')).status).toBe(200);
+    const res = await revoke(d, phone, laptop.did);
+    expect(res.status).toBe(200);
+    expect(res.body).toEqual({ did: laptop.did, revoked: true, cascaded: 2 });
+    for (const k of [laptop, attacker, attackerBot]) expect((await mint(d, k)).status).toBe(403);
+    for (const k of [owner, phone, ci]) expect((await mint(d, k)).status).toBe(200);
+    // Repeating it changes nothing.
+    expect((await revoke(d, phone, laptop.did)).body).toEqual({ did: laptop.did, revoked: false, cascaded: 0 });
+    // Revoking the bootstrap key takes every key it enrolled, directly or not, with it.
+    const all = await revoke(d, owner, owner.did);
+    expect(all.body).toEqual({ did: owner.did, revoked: true, cascaded: 2 });
+    for (const k of [owner, phone, ci]) expect((await mint(d, k)).status).toBe(403);
+  });
+});
+
+describe('standalone issuer: key list', () => {
+  it('lists every stored key, revoked ones included, for an active human key, even with the kill switch on', async () => {
+    const d = deployment();
+    const owner = newKey();
+    const laptop = newKey();
+    const ci = newKey();
+    await bootstrap(d, owner);
+    await enrol(d, owner, laptop, 'human');
+    await enrol(d, laptop, ci, 'machine');
+    await revoke(d, owner, ci.did);
+    const res = await listKeys(d, laptop, { VAULT_SYNC_ENABLED: 'false' });
+    expect(res.status).toBe(200);
+    const byDid = new Map((res.body.keys as Record<string, unknown>[]).map((k) => [k['did'], k]));
+    expect(byDid.size).toBe(3);
+    expect(byDid.get(owner.did)).toMatchObject({ sign_pub: owner.pub, kind: 'human', via: 'bootstrap', enrolled_by: null, revoked_at: null });
+    expect(byDid.get(laptop.did)).toMatchObject({ kind: 'human', via: 'enroll', enrolled_by: owner.did, revoked_at: null });
+    const revoked = byDid.get(ci.did)!;
+    expect(revoked).toMatchObject({ kind: 'machine', via: 'enroll', enrolled_by: laptop.did });
+    expect(typeof revoked['revoked_at']).toBe('number');
+    expect(Object.keys(revoked).sort()).toEqual(['created_at', 'did', 'enrolled_by', 'kind', 'revoked_at', 'sign_pub', 'via']);
+  });
+
+  it('refuses a machine, unknown or revoked key, a stale request and a forged signature', async () => {
+    const d = deployment();
+    const owner = newKey();
+    const ci = newKey();
+    const laptop = newKey();
+    await bootstrap(d, owner);
+    await enrol(d, owner, ci, 'machine');
+    await enrol(d, owner, laptop, 'human');
+    await revoke(d, owner, laptop.did);
+    for (const k of [ci, newKey(), laptop]) {
+      const res = await listKeys(d, k);
+      expect(res.status).toBe(403);
+      expect(res.body.error.code).toBe('forbidden');
+    }
+    expect((await listKeys(d, owner, {}, { ts: nowS() - 120 })).status).toBe(401);
+    const doc = signIssuerList(owner.seed, { aud: d.aud, ts: nowS() });
+    const forged = await json(await post(d, 'keys', { ...doc, sig: signIssuerList(newKey().seed, { aud: d.aud, ts: doc.ts }).sig }));
+    expect(forged.status).toBe(400);
+    expect(forged.body.error.code).toBe('invalid_signature');
+    expect((await json(await post(d, 'keys', { ...doc, extra: 1 }))).status).toBe(400);
+  });
+});
+
+describe('standalone issuer: registry storage', () => {
+  it('creates no issuer tables in a registry instance that never served as an issuer', async () => {
+    // Any call to the hosted registry, then a look at its tables.
+    const stub = env.REVOCATIONS.get(env.REVOCATIONS.idFromName('global'));
+    const tables = await runInDurableObject(stub, (_i: unknown, state: DurableObjectState) =>
+      state.storage.sql.exec<{ name: string }>("SELECT name FROM sqlite_master WHERE type = 'table'").toArray().map((r) => r.name),
+    );
+    expect(tables.filter((t) => t.startsWith('issuer_'))).toEqual([]);
+  });
 });
 
 describe('standalone issuer: owner_key recovery rights', () => {
-  it('lets an owner_key session take the recovery-identity path and refuses a machine session', async () => {
+  it('lets only the bootstrap key take the recovery-identity path; owner-enrolled and machine keys are refused', async () => {
     const d = deployment();
     const probe = newKey();
     const boot = await bootstrap(d, probe);
@@ -444,22 +560,36 @@ describe('standalone issuer: owner_key recovery rights', () => {
     expect((await enrol(d, probe, ownerKey, 'human')).status).toBe(200);
     const ownerToken = await tokenFor(d, ownerKey);
     expect((await fx.putGenesis({ token: ownerToken, env: d.env })).status).toBe(201);
+    // An owner-enrolled member device keeps the member recovery operations (spec §9 item 4).
     const put = await putTestBundle(fx, fx.owner, sealTestBundle(fx, 1), fx.state.seq, { token: await tokenFor(d, ownerKey), env: d.env });
     expect(put.status).toBe(200);
 
-    // A fresh human key enrolled by the owner, not a vault device: the recovery identity.
+    // A fresh human key enrolled by the owner, not a vault device, mints owner_key but may
+    // not take the recovery-identity path: neither the bundle nor the membership read.
+    const enrolled = createDevice(sub, 'owner');
+    const enrolledKey = keyOf(enrolled);
+    expect((await enrol(d, ownerKey, enrolledKey, 'human')).status).toBe(200);
+    const enrolledHeader = { 'AKV-Device-Key': enrolled.keys.record.sign_pub };
+    const enrolledBundle = await fx.get(enrolled, '/recovery', { token: await tokenFor(d, enrolledKey), env: d.env, headers: enrolledHeader });
+    expect(enrolledBundle.status).toBe(403);
+    expect((await fx.get(enrolled, '/membership', { token: await tokenFor(d, enrolledKey), env: d.env, headers: enrolledHeader })).status).toBe(403);
+
+    // The person lost every device: a bootstrap reset enrols a fresh key, which may.
     const fresh = createDevice(sub, 'owner');
     const freshKey = keyOf(fresh);
-    expect((await enrol(d, ownerKey, freshKey, 'human')).status).toBe(200);
+    const d2 = { ...d, secret: newSecret() };
+    d2.env = { ...d.env, VAULT_BOOTSTRAP_SECRET: d2.secret };
+    expect((await bootstrap(d2, freshKey)).body).toMatchObject({ reset: true, sub });
     const header = { 'AKV-Device-Key': fresh.keys.record.sign_pub };
-    const ok = await fx.get(fresh, '/recovery', { token: await tokenFor(d, freshKey), env: d.env, headers: header });
+    const ok = await fx.get(fresh, '/recovery', { token: await tokenFor(d2, freshKey), env: d2.env, headers: header });
     expect(ok.status).toBe(200);
+    expect((await fx.get(fresh, '/membership', { token: await tokenFor(d2, freshKey), env: d2.env, headers: header })).status).toBe(200);
 
     // The same path with a machine session is refused before the proof is consumed.
     const bot = createDevice(sub, 'owner', 'machine');
     const botKey = keyOf(bot);
-    expect((await enrol(d, ownerKey, botKey, 'machine')).status).toBe(200);
-    const refused = await fx.get(bot, '/recovery', { token: await tokenFor(d, botKey), env: d.env, headers: { 'AKV-Device-Key': bot.keys.record.sign_pub } });
+    expect((await enrol(d2, freshKey, botKey, 'machine')).status).toBe(200);
+    const refused = await fx.get(bot, '/recovery', { token: await tokenFor(d2, botKey), env: d2.env, headers: { 'AKV-Device-Key': bot.keys.record.sign_pub } });
     expect(refused.status).toBe(403);
   });
 });

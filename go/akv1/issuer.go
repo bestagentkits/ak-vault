@@ -10,6 +10,8 @@ package akv1
 //	  sig   = Ed25519(sign_pub's key, input)
 //	enrol:  {"v":1,"type":"issuer_enroll","aud","by","sign_pub","kind","iat","exp","sig"}
 //	revoke: {"v":1,"type":"issuer_revoke","aud","by","did","iat","exp","sig"}
+//	list:   {"v":1,"type":"issuer_list","aud","sign_pub","ts","sig"}, signed by
+//	  sign_pub's key under "akv1/issuer-list"
 //	token request: {"sign_pub","scope","ts","sig"}, signed under
 //	  "akv1/vault-token-request" over cjson({aud, scope, sid, sign_pub, ts})
 //
@@ -27,6 +29,7 @@ const (
 	ContextIssuerBootstrap   = "akv1/issuer-bootstrap"
 	ContextIssuerEnroll      = "akv1/issuer-enroll"
 	ContextIssuerRevoke      = "akv1/issuer-revoke"
+	ContextIssuerList        = "akv1/issuer-list"
 	ContextVaultTokenRequest = "akv1/vault-token-request"
 )
 
@@ -41,6 +44,9 @@ const (
 // IssuerKeyKinds are the key kinds a standalone issuer enrols (closed set).
 var IssuerKeyKinds = []string{"human", "machine"}
 
+// IssuerKeyVias are the ways a key enters the registry (closed set).
+var IssuerKeyVias = []string{"bootstrap", "enroll"}
+
 // IssuerTokenScopes are the scopes a token request may ask for.
 var IssuerTokenScopes = []string{"vault:read", "vault:write"}
 
@@ -49,6 +55,7 @@ var (
 	issuerEnrollKeys      = []string{"v", "type", "aud", "by", "sign_pub", "kind", "iat", "exp", "sig"}
 	issuerRevokeKeys      = []string{"v", "type", "aud", "by", "did", "iat", "exp", "sig"}
 	vaultTokenRequestKeys = []string{"sign_pub", "scope", "ts", "sig"}
+	issuerListKeys        = []string{"v", "type", "aud", "sign_pub", "ts", "sig"}
 )
 
 // IssuerBootstrap is a parsed bootstrap document.
@@ -486,4 +493,96 @@ func P256JWKThumbprint(x, y string) (string, error) {
 		return "", err
 	}
 	return SHA256B64(b), nil
+}
+
+// IssuerList is a parsed key-list request.
+type IssuerList struct {
+	Aud, SignPub, Sig string
+	TS                int64
+}
+
+func (d IssuerList) unsigned() map[string]any {
+	return map[string]any{"v": 1, "type": "issuer_list", "aud": d.Aud, "sign_pub": d.SignPub, "ts": d.TS}
+}
+
+// JSONValue returns the wire form of the document.
+func (d IssuerList) JSONValue() any {
+	m := d.unsigned()
+	m["sig"] = d.Sig
+	return m
+}
+
+// SignIssuerList signs a key-list request with an enrolled human key's seed.
+func SignIssuerList(seed []byte, aud string, ts int64) (IssuerList, error) {
+	pub, err := SignPublicKey(seed)
+	if err != nil {
+		return IssuerList{}, err
+	}
+	d := IssuerList{Aud: aud, SignPub: B64Encode(pub), TS: ts}
+	if d.Sig, err = SignDetached(ContextIssuerList, d.unsigned(), seed); err != nil {
+		return IssuerList{}, err
+	}
+	return d, nil
+}
+
+// VerifyIssuerList runs the shape, version, type, audience and time checks, then
+// the signature by sign_pub (CodeInvalidSignature). It returns the document and
+// the signer's device ID.
+func VerifyIssuerList(v any, aud string, now int64) (IssuerList, string, error) {
+	const what = "issuer_list"
+	obj, err := asObject(v, what)
+	if err != nil {
+		return IssuerList{}, "", err
+	}
+	if err := exactKeys(obj, issuerListKeys, what); err != nil {
+		return IssuerList{}, "", err
+	}
+	if err := checkVersion(obj, what); err != nil {
+		return IssuerList{}, "", err
+	}
+	if obj["type"] != "issuer_list" {
+		return IssuerList{}, "", badRequest("%s.type is wrong", what)
+	}
+	var d IssuerList
+	var did string
+	if d.Aud, err = issuerCheckAud(obj["aud"], aud, what); err != nil {
+		return IssuerList{}, "", err
+	}
+	if d.SignPub, did, err = issuerKeyID(obj["sign_pub"], what+".sign_pub"); err != nil {
+		return IssuerList{}, "", err
+	}
+	if d.TS, err = asInt(obj["ts"], what+".ts", 0, MaxSafeInteger); err != nil {
+		return IssuerList{}, "", err
+	}
+	if d.Sig, err = asB64(obj["sig"], what+".sig", 64); err != nil {
+		return IssuerList{}, "", err
+	}
+	if err := issuerCheckTS(d.TS, now, what); err != nil {
+		return IssuerList{}, "", err
+	}
+	pub, _ := B64Decode(d.SignPub)
+	if !VerifyDetached(ContextIssuerList, d.unsigned(), d.Sig, pub) {
+		return IssuerList{}, "", newErr(CodeInvalidSignature, "%s: signature verification failed", what)
+	}
+	return d, did, nil
+}
+
+// IssuerSessionClaims returns the session claims of a token minted for a key of
+// kind that entered the registry by via (spec §9.9): a human key gets owner_key
+// with recovery_identity true only for the bootstrap-enrolled key; a machine key
+// gets machine and no flag. A machine bootstrap key does not exist (CodeBadRequest).
+func IssuerSessionClaims(kind, via string) (map[string]any, error) {
+	if _, err := asEnum(kind, IssuerKeyKinds, "kind"); err != nil {
+		return nil, err
+	}
+	if _, err := asEnum(via, IssuerKeyVias, "via"); err != nil {
+		return nil, err
+	}
+	if kind == "human" {
+		return map[string]any{"session_kind": "owner_key", "recovery_identity": via == "bootstrap"}, nil
+	}
+	if via == "bootstrap" {
+		return nil, badRequest("a bootstrap key is always human")
+	}
+	return map[string]any{"session_kind": "machine"}, nil
 }

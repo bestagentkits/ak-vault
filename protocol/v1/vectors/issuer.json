@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "description": "Standalone issuer documents (spec §9.9). bootstrap: input = utf8(\"akv1/issuer-bootstrap\") || 0x0A || cjson(doc minus sig and mac); mac = HMAC-SHA256(utf8(secret), input); sig = Ed25519(sign_pub key, input). signIssuerBootstrap(seed, secret, {aud, ts}) MUST reproduce doc; verifyIssuerBootstrap(doc, secret, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud other than expected, sign_pub 32 B, mac 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), mac (unauthorized), sig (invalid_signature). secret_hash = b64(SHA-256(utf8(\"akv1/issuer-bootstrap-secret\\n\") || utf8(secret))). enrolments/revocations: signed by the enrolled human key `by` under \"akv1/issuer-enroll\" / \"akv1/issuer-revoke\"; parse order: shape (exact keys; v: unsupported_version; type, aud, by 16 B, sign_pub 32 B or did 16 B, kind in {human, machine}, sig 64 B: bad_request), a key enrolling itself (bad_request), exp <= iat or exp - iat > 600 (bad_request), now outside [iat - 60, exp) (unauthorized); then verifyIssuerSigned(doc, signer_pub): kid(signer_pub) != by (bad_request), signature (invalid_signature). token_requests: body {sign_pub, scope, ts, sig}, sig = Ed25519(sign_pub key) under \"akv1/vault-token-request\" over cjson({aud, scope, sid, sign_pub, ts}) with sid the enrolment ID; parse: exact keys, sign_pub 32 B, scope a non-empty array of distinct vault scopes, sig 64 B (bad_request), |now - ts| <= 60 (unauthorized); verify (invalid_signature). jwk_thumbprints: RFC 7638 kid = b64(SHA-256(cjson({crv:\"P-256\",kty:\"EC\",x,y}))).",
+  "description": "Standalone issuer documents (spec §9.9). bootstrap: input = utf8(\"akv1/issuer-bootstrap\") || 0x0A || cjson(doc minus sig and mac); mac = HMAC-SHA256(utf8(secret), input); sig = Ed25519(sign_pub key, input). signIssuerBootstrap(seed, secret, {aud, ts}) MUST reproduce doc; verifyIssuerBootstrap(doc, secret, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud other than expected, sign_pub 32 B, mac 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), mac (unauthorized), sig (invalid_signature). secret_hash = b64(SHA-256(utf8(\"akv1/issuer-bootstrap-secret\\n\") || utf8(secret))). enrolments/revocations: signed by the enrolled human key `by` under \"akv1/issuer-enroll\" / \"akv1/issuer-revoke\"; parse order: shape (exact keys; v: unsupported_version; type, aud, by 16 B, sign_pub 32 B or did 16 B, kind in {human, machine}, sig 64 B: bad_request), a key enrolling itself (bad_request), exp <= iat or exp - iat > 600 (bad_request), now outside [iat - 60, exp) (unauthorized); then verifyIssuerSigned(doc, signer_pub): kid(signer_pub) != by (bad_request), signature (invalid_signature). list_requests: {v, type: \"issuer_list\", aud, sign_pub, ts, sig}, sig = Ed25519(sign_pub key) under \"akv1/issuer-list\" over cjson(doc minus sig); signIssuerList(seed, {aud, ts}) MUST reproduce doc; verifyIssuerList(doc, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud, sign_pub 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), signature (invalid_signature), and returns did = kid(sign_pub). session_claims: issuerSessionClaims(kind, via) for a minted token: human -> {session_kind: \"owner_key\", recovery_identity: via == \"bootstrap\"}, machine + enroll -> {session_kind: \"machine\"}; machine + bootstrap or an unknown kind or via is bad_request. token_requests: body {sign_pub, scope, ts, sig}, sig = Ed25519(sign_pub key) under \"akv1/vault-token-request\" over cjson({aud, scope, sid, sign_pub, ts}) with sid the enrolment ID; parse: exact keys, sign_pub 32 B, scope a non-empty array of distinct vault scopes, sig 64 B (bad_request), |now - ts| <= 60 (unauthorized); verify (invalid_signature). jwk_thumbprints: RFC 7638 kid = b64(SHA-256(cjson({crv:\"P-256\",kty:\"EC\",x,y}))).",
   "aud": "https://vault.self-host.example",
   "bootstrap_secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
   "keys": [
@@ -140,6 +140,64 @@
         ],
         "ts": 1767275600,
         "sig": "1qhbGvTjnGi2cVm2nArWJhxfZyAkWw6l2xD-GpEu0lQCRwKkzVjHh8sD2f1dzABxVTwCOABk1An5sxHLIJX3AQ"
+      }
+    }
+  ],
+  "list_requests": [
+    {
+      "name": "owner",
+      "signer": "owner",
+      "now": 1767275660,
+      "did": "8A7qV3ZaAok1P3AxQPc_hA",
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "n8lBaPbxDuAx-asmGKWM-wlFYEhvBTD-gNbKddWj6nrHQtgn21RrIzDfLuoXi_FtBgyUHxKdHIMjS4WnimrECA"
+      }
+    },
+    {
+      "name": "laptop",
+      "signer": "laptop",
+      "now": 1767275570,
+      "did": "rs7BPqRHFibg3KScv6ua3g",
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "ts": 1767275630,
+        "sig": "VK5L-xDlveecD3bLCw8aT8AhOihYQ6ECWRlq1jJuOGvqsJ8YN_R-1KICjtjZMofi8xG8MA21sPWLi1ozkoP9AQ"
+      }
+    }
+  ],
+  "session_claims": [
+    {
+      "name": "human_bootstrap",
+      "kind": "human",
+      "via": "bootstrap",
+      "claims": {
+        "session_kind": "owner_key",
+        "recovery_identity": true
+      }
+    },
+    {
+      "name": "human_enroll",
+      "kind": "human",
+      "via": "enroll",
+      "claims": {
+        "session_kind": "owner_key",
+        "recovery_identity": false
+      }
+    },
+    {
+      "name": "machine_enroll",
+      "kind": "machine",
+      "via": "enroll",
+      "claims": {
+        "session_kind": "machine"
       }
     }
   ],
@@ -751,6 +809,171 @@
         "sig": "JVpTbGfOigMb6875FEvlutHLEu2HdIl6ioMfim9XpvCV33Rc62YYZFB9rhLaq2zzK4EA95vQzuXCkIElR6TpDA"
       },
       "expect_error": "invalid_signature"
+    }
+  ],
+  "list_invalid": [
+    {
+      "name": "version_2",
+      "now": 1767275600,
+      "doc": {
+        "v": 2,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "hZ1uLR6IenoVfjvXRHJ-65GjEiveNn1DRaUU7VEZXM2OVGGfhyW_pNnZICpsJD7QB5ZQFn1MCuU6ohYZ99wVAA"
+      },
+      "expect_error": "unsupported_version"
+    },
+    {
+      "name": "extra_field",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sig": "xKAPL7T40LwLyWQgpi1cEXzyLnMb_FqHHyA2tuC-onZqHKDKFhxdw95-afie-8aZzHLr4oL3Bsaj4L-z80X3Ag"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "missing_ts",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "sig": "zkVsqUNSlLzZomVivbTHA0fbYxC0-DrJ264FHMOmXIqrQijwdaR7RzyYx98vYvmDrG4VCz_vvNtDeEeDDEhSCA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "wrong_type",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "ffdPgKggic9kn3HPecbPVCFzG1vJLU1w_28O6aDk0MP2AJhWW-W1RHegE-hAvZVtdHiaOfQo4ZOPEsbOutC0CA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "other_audience",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.other.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "m6T_DJzYp2Qc4t3jGPfM7BGYIzxsDrdVIco-Aeg9f-1SpWdF_TGdCxeGnS7XcizbTTZ3dzHaxUslu8i0ttedCg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "short_sign_pub",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "tQVscg2MgcmYAKzfej_ejvwbqgWDP8RWI0u1jYN_LA",
+        "ts": 1767275600,
+        "sig": "n8lBaPbxDuAx-asmGKWM-wlFYEhvBTD-gNbKddWj6nrHQtgn21RrIzDfLuoXi_FtBgyUHxKdHIMjS4WnimrECA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "ts_too_old",
+      "now": 1767275661,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "n8lBaPbxDuAx-asmGKWM-wlFYEhvBTD-gNbKddWj6nrHQtgn21RrIzDfLuoXi_FtBgyUHxKdHIMjS4WnimrECA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "ts_in_future",
+      "now": 1767275539,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "n8lBaPbxDuAx-asmGKWM-wlFYEhvBTD-gNbKddWj6nrHQtgn21RrIzDfLuoXi_FtBgyUHxKdHIMjS4WnimrECA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "signed_by_other_key",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "zQajZZq22GBa79yRML0bpseQsTvS3tFfpKGWFN3kbAQP-1hg4Wwc9lh1D3gqe2_8_PkmMv4Lgb5yGbEJZkUqBQ"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "signed_under_revoke_context",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "DXhVL_wDbZqltTtqX6k3-kgl5WAoTZoORuc562dpVF2OAprIephCXQr2SAUFyFvuhsYtdxZSrBuEjP-MYYlgCg"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "tampered_sig",
+      "now": 1767275600,
+      "doc": {
+        "v": 1,
+        "type": "issuer_list",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "n8lBaPbwDuAx-asmGKWM-wlFYEhvBTD-gNbKddWj6nrHQtgn21RrIzDfLuoXi_FtBgyUHxKdHIMjS4WnimrECA"
+      },
+      "expect_error": "invalid_signature"
+    }
+  ],
+  "session_claims_invalid": [
+    {
+      "name": "machine_bootstrap",
+      "kind": "machine",
+      "via": "bootstrap",
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "unknown_kind",
+      "kind": "browser",
+      "via": "enroll",
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "unknown_via",
+      "kind": "human",
+      "via": "invite",
+      "expect_error": "bad_request"
     }
   ],
   "token_request_invalid": [

@@ -172,30 +172,56 @@ Follow the deployment steps above, with these differences:
    `VAULT_JWKS_JSON` unset; they are ignored. You need no
    `REVOCATION_WEBHOOK_SECRET`: standalone tokens live 120 s and are revoked at mint.
 2. Create the token signing key, a P-256 private JWK, on a trusted machine without
-   echoing it, into a `0600` file outside the repository, and pipe the file into
-   `wrangler secret put VAULT_ISSUER_SIGNING_KEY -c wrangler.self-host.jsonc`. Then
-   delete the file. Without a valid key every mint, enrolment and token check answers
-   `503`.
+   echoing it, into a `0600` file outside the repository. With Node.js 22 or later:
+
+   ```sh
+   (umask 077; node -e "crypto.subtle.generateKey({name:'ECDSA',namedCurve:'P-256'},true,['sign']).then((k)=>crypto.subtle.exportKey('jwk',k.privateKey)).then(({kty,crv,x,y,d})=>process.stdout.write(JSON.stringify({kty,crv,x,y,d})))" > ~/issuer-signing-key.json)
+   ```
+
+   Pipe the file into
+   `wrangler secret put VAULT_ISSUER_SIGNING_KEY -c wrangler.self-host.jsonc`, then
+   delete it. Without a valid key every mint, enrolment and token check answers `503`.
 3. Deploy, then check that `GET <origin>/v1/meta` shows `auth.issuer_mode`
    `standalone` and `GET <origin>/.well-known/jwks.json` lists one key.
 4. **Bootstrap your first device.** Generate at least 32 random bytes as base64url (43
    or more characters) into a `0600` file and pipe it into
-   `wrangler secret put VAULT_BOOTSTRAP_SECRET`. Give the same secret to the CLI's
+   `wrangler secret put VAULT_BOOTSTRAP_SECRET -c wrangler.self-host.jsonc`. Give the same secret to the CLI's
    bootstrap command on your first device, which enrols that device's key as your human
    owner key. The secret works once. **Delete it** afterwards
-   (`wrangler secret delete VAULT_BOOTSTRAP_SECRET`); the bootstrap route then answers
-   `404`.
+   (`wrangler secret delete VAULT_BOOTSTRAP_SECRET -c wrangler.self-host.jsonc`); the
+   bootstrap route then answers `404`.
 5. **Add devices** with the CLI on an enrolled device: it signs an enrolment for the new
    device's key in the same step as the usual enrolment approval. A device still joins a
-   vault only through a membership event your owner device signs.
+   vault only through a membership event your owner device signs. Only the device you
+   bootstrapped may run recovery as a non-member (fetch the sealed recovery bundle);
+   devices you enrol get the recovery operations only once they are vault members.
+6. **Rate-limit the issuer routes.** They need no bearer token, and they all reach one
+   registry object, so a flood of requests can stop minting for your whole deployment
+   (nothing leaks; it costs availability). In the Cloudflare dashboard, under Security,
+   WAF, add a rate-limiting rule for requests whose URI path starts with `/v1/issuer/`,
+   counted per IP, for example 10 requests per 10 seconds, with action Block (the Free
+   plan allows one such rule). Normal use makes few of these calls, because a token
+   lasts 120 s. See the
+   [threat model](../security/threat-model.md) row H5.
 
 Operating it:
 
+- **See enrolled keys** with the CLI on an enrolled human device (an owner-signed
+  `POST /v1/issuer/keys`): every key, how and by which key it was enrolled, and when it
+  was revoked.
 - **Revoke a device** with the CLI on any enrolled human device. The device cannot mint
-  again and loses access within 120 s. Remove it from your vaults as usual too.
-- **Lost every device.** Set a new bootstrap secret. Bootstrapping with it revokes every
-  enrolled key, enrols the new device's key and keeps your account, so you can run the
-  normal recovery with your recovery kit and password. Keys are enrolled once: bootstrap
+  again and loses access within 120 s, and so does every key it enrolled, transitively.
+  Remove it from your vaults as usual too.
+- **Suspect a device or key was compromised?** Revoking it is not enough: a thief may
+  have enrolled keys you cannot tell from your own, or used another key. Run a
+  **bootstrap reset** (below): set a new bootstrap secret and bootstrap a fresh device
+  key, which revokes every enrolled key at once. Then re-enrol your devices with fresh
+  keys and remove the compromised device from your vaults (which rekeys them). If the
+  signing key or your Cloudflare account may have leaked too, rotate the signing key
+  as well.
+- **Lost every device (bootstrap reset).** Set a new bootstrap secret. Bootstrapping
+  with it revokes every enrolled key, enrols the new device's key and keeps your
+  account, so you can run the normal recovery with your recovery kit and password. Keys are enrolled once: bootstrap
   with a fresh device key, not an old one.
 - **Rotate the signing key.** Put the current key into
   `VAULT_ISSUER_SIGNING_KEY_PREVIOUS`, a new key into `VAULT_ISSUER_SIGNING_KEY`, deploy,

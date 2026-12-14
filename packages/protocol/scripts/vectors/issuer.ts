@@ -2,15 +2,18 @@
 import {
   issuerBootstrapMac,
   issuerBootstrapSecretHash,
+  issuerSessionClaims,
   p256JwkThumbprint,
   parseIssuerEnroll,
   parseIssuerRevoke,
   parseVaultTokenRequest,
   signIssuerBootstrap,
   signIssuerEnroll,
+  signIssuerList,
   signIssuerRevoke,
   signVaultTokenRequest,
   verifyIssuerBootstrap,
+  verifyIssuerList,
   verifyIssuerSigned,
   verifyVaultTokenRequest,
 } from '../../src/index.js';
@@ -64,6 +67,10 @@ export function issuerVectors(): Record<string, unknown> {
   const tokenRead = signVaultTokenRequest(laptop.seed, { aud: AUD, sid: SID, scope: ['vault:read'], ts: NOW });
   for (const t of [tokenBoth, tokenRead]) verifyVaultTokenRequest(parseVaultTokenRequest(t, { now: NOW }).body, { aud: AUD, sid: SID });
 
+  const listOwner = signIssuerList(owner.seed, { aud: AUD, ts: NOW });
+  const listLaptop = signIssuerList(laptop.seed, { aud: AUD, ts: NOW + 30 });
+  for (const l of [listOwner, listLaptop]) verifyIssuerList(l, { aud: AUD, now: l.ts });
+
   const bootInvalid = (name: string, expected: string, doc: unknown, opts: { now?: number; secret?: string } = {}) => {
     const now = opts.now ?? NOW;
     const secret = opts.secret ?? SECRET;
@@ -85,6 +92,14 @@ export function issuerVectors(): Record<string, unknown> {
     return negative(name, expected, { now, sid, body }, () => verifyVaultTokenRequest(parseVaultTokenRequest(body, { now }).body, { aud: AUD, sid }));
   };
 
+  const listInvalid = (name: string, expected: string, doc: unknown, opts: { now?: number } = {}) => {
+    const now = opts.now ?? NOW;
+    return negative(name, expected, { now, doc }, () => verifyIssuerList(doc, { aud: AUD, now }));
+  };
+  const claimsInvalid = (name: string, kind: string, via: string) =>
+    negative(name, 'bad_request', { kind, via }, () => issuerSessionClaims(kind as 'human', via as 'bootstrap'));
+
+  const listBody = listOwner as unknown as Record<string, unknown>;
   const enrolBody = enrolLaptop as unknown as Record<string, unknown>;
   const revokeBody = revokeCi as unknown as Record<string, unknown>;
   const bootBody = boot as unknown as Record<string, unknown>;
@@ -93,7 +108,7 @@ export function issuerVectors(): Record<string, unknown> {
   return {
     version: 1,
     description:
-      'Standalone issuer documents (spec §9.9). bootstrap: input = utf8("akv1/issuer-bootstrap") || 0x0A || cjson(doc minus sig and mac); mac = HMAC-SHA256(utf8(secret), input); sig = Ed25519(sign_pub key, input). signIssuerBootstrap(seed, secret, {aud, ts}) MUST reproduce doc; verifyIssuerBootstrap(doc, secret, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud other than expected, sign_pub 32 B, mac 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), mac (unauthorized), sig (invalid_signature). secret_hash = b64(SHA-256(utf8("akv1/issuer-bootstrap-secret\\n") || utf8(secret))). enrolments/revocations: signed by the enrolled human key `by` under "akv1/issuer-enroll" / "akv1/issuer-revoke"; parse order: shape (exact keys; v: unsupported_version; type, aud, by 16 B, sign_pub 32 B or did 16 B, kind in {human, machine}, sig 64 B: bad_request), a key enrolling itself (bad_request), exp <= iat or exp - iat > 600 (bad_request), now outside [iat - 60, exp) (unauthorized); then verifyIssuerSigned(doc, signer_pub): kid(signer_pub) != by (bad_request), signature (invalid_signature). token_requests: body {sign_pub, scope, ts, sig}, sig = Ed25519(sign_pub key) under "akv1/vault-token-request" over cjson({aud, scope, sid, sign_pub, ts}) with sid the enrolment ID; parse: exact keys, sign_pub 32 B, scope a non-empty array of distinct vault scopes, sig 64 B (bad_request), |now - ts| <= 60 (unauthorized); verify (invalid_signature). jwk_thumbprints: RFC 7638 kid = b64(SHA-256(cjson({crv:"P-256",kty:"EC",x,y}))).',
+      'Standalone issuer documents (spec §9.9). bootstrap: input = utf8("akv1/issuer-bootstrap") || 0x0A || cjson(doc minus sig and mac); mac = HMAC-SHA256(utf8(secret), input); sig = Ed25519(sign_pub key, input). signIssuerBootstrap(seed, secret, {aud, ts}) MUST reproduce doc; verifyIssuerBootstrap(doc, secret, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud other than expected, sign_pub 32 B, mac 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), mac (unauthorized), sig (invalid_signature). secret_hash = b64(SHA-256(utf8("akv1/issuer-bootstrap-secret\\n") || utf8(secret))). enrolments/revocations: signed by the enrolled human key `by` under "akv1/issuer-enroll" / "akv1/issuer-revoke"; parse order: shape (exact keys; v: unsupported_version; type, aud, by 16 B, sign_pub 32 B or did 16 B, kind in {human, machine}, sig 64 B: bad_request), a key enrolling itself (bad_request), exp <= iat or exp - iat > 600 (bad_request), now outside [iat - 60, exp) (unauthorized); then verifyIssuerSigned(doc, signer_pub): kid(signer_pub) != by (bad_request), signature (invalid_signature). list_requests: {v, type: "issuer_list", aud, sign_pub, ts, sig}, sig = Ed25519(sign_pub key) under "akv1/issuer-list" over cjson(doc minus sig); signIssuerList(seed, {aud, ts}) MUST reproduce doc; verifyIssuerList(doc, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud, sign_pub 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), signature (invalid_signature), and returns did = kid(sign_pub). session_claims: issuerSessionClaims(kind, via) for a minted token: human -> {session_kind: "owner_key", recovery_identity: via == "bootstrap"}, machine + enroll -> {session_kind: "machine"}; machine + bootstrap or an unknown kind or via is bad_request. token_requests: body {sign_pub, scope, ts, sig}, sig = Ed25519(sign_pub key) under "akv1/vault-token-request" over cjson({aud, scope, sid, sign_pub, ts}) with sid the enrolment ID; parse: exact keys, sign_pub 32 B, scope a non-empty array of distinct vault scopes, sig 64 B (bad_request), |now - ts| <= 60 (unauthorized); verify (invalid_signature). jwk_thumbprints: RFC 7638 kid = b64(SHA-256(cjson({crv:"P-256",kty:"EC",x,y}))).',
     aud: AUD,
     bootstrap_secret: SECRET,
     keys: [owner, laptop, ci, mallory].map((k) => ({ name: k.name, sign_seed: b64(k.seed), sign_pub: k.pub, did: k.did })),
@@ -109,6 +124,15 @@ export function issuerVectors(): Record<string, unknown> {
     token_requests: [
       { name: 'read_write', signer: laptop.name, sid: SID, now: NOW + 60, body: tokenBoth },
       { name: 'read_only', signer: laptop.name, sid: SID, now: NOW - 60, body: tokenRead },
+    ],
+    list_requests: [
+      { name: 'owner', signer: owner.name, now: NOW + 60, did: owner.did, doc: listOwner },
+      { name: 'laptop', signer: laptop.name, now: NOW - 30, did: laptop.did, doc: listLaptop },
+    ],
+    session_claims: [
+      { name: 'human_bootstrap', kind: 'human', via: 'bootstrap', claims: issuerSessionClaims('human', 'bootstrap') },
+      { name: 'human_enroll', kind: 'human', via: 'enroll', claims: issuerSessionClaims('human', 'enroll') },
+      { name: 'machine_enroll', kind: 'machine', via: 'enroll', claims: issuerSessionClaims('machine', 'enroll') },
     ],
     jwk_thumbprints: [
       { jwk: { x: b64(seed('issuer/jwk/x')), y: b64(seed('issuer/jwk/y')) }, kid: p256JwkThumbprint({ x: b64(seed('issuer/jwk/x')), y: b64(seed('issuer/jwk/y')) }) },
@@ -156,6 +180,20 @@ export function issuerVectors(): Record<string, unknown> {
       revokeInvalid('signed_under_enroll_context', 'invalid_signature', resign('akv1/issuer-enroll', revokeBody, laptop.seed)),
       revokeInvalid('tampered_did', 'invalid_signature', { ...revokeBody, did: owner.did }),
     ],
+    list_invalid: [
+      listInvalid('version_2', 'unsupported_version', resign('akv1/issuer-list', { ...listBody, v: 2 }, owner.seed)),
+      listInvalid('extra_field', 'bad_request', resign('akv1/issuer-list', { ...listBody, by: owner.did }, owner.seed)),
+      listInvalid('missing_ts', 'bad_request', resign('akv1/issuer-list', omit(listBody, 'ts'), owner.seed)),
+      listInvalid('wrong_type', 'bad_request', resign('akv1/issuer-list', { ...listBody, type: 'issuer_revoke' }, owner.seed)),
+      listInvalid('other_audience', 'bad_request', resign('akv1/issuer-list', { ...listBody, aud: OTHER_AUD }, owner.seed)),
+      listInvalid('short_sign_pub', 'bad_request', { ...listBody, sign_pub: b64(seed('x').slice(0, 31)) }),
+      listInvalid('ts_too_old', 'unauthorized', listOwner, { now: NOW + 61 }),
+      listInvalid('ts_in_future', 'unauthorized', listOwner, { now: NOW - 61 }),
+      listInvalid('signed_by_other_key', 'invalid_signature', { ...resign('akv1/issuer-list', listBody, mallory.seed) }),
+      listInvalid('signed_under_revoke_context', 'invalid_signature', resign('akv1/issuer-revoke', listBody, owner.seed)),
+      listInvalid('tampered_sig', 'invalid_signature', { ...listBody, sig: flipByte(listOwner.sig, 5) }),
+    ],
+    session_claims_invalid: [claimsInvalid('machine_bootstrap', 'machine', 'bootstrap'), claimsInvalid('unknown_kind', 'browser', 'enroll'), claimsInvalid('unknown_via', 'human', 'invite')],
     token_request_invalid: [
       tokenInvalid('extra_field', 'bad_request', { ...tokenBody, sid: SID }),
       tokenInvalid('missing_ts', 'bad_request', omit(tokenBody, 'ts')),

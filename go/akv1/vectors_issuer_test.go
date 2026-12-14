@@ -92,6 +92,28 @@ func checkIssuer(t *testing.T, f *rec, n *counter) {
 		n.add(1)
 	}
 
+	for _, c := range f.recs("list_requests") {
+		signer := keys[c.str("signer")]
+		got := mustOK(SignIssuerList(signer.seed, aud, c.obj("doc").i64("ts")))(t, c.path)
+		eqJSON(t, c.path+".doc", got.JSONValue(), c.raw("doc"))
+		_, did, err := VerifyIssuerList(c.raw("doc"), aud, c.i64("now"))
+		if err != nil {
+			t.Errorf("%s: %v", c.path, err)
+		}
+		eqStr(t, c.path+".did", did, c.str("did"))
+		c.str("name")
+		c.done()
+		n.add(1)
+	}
+
+	for _, c := range f.recs("session_claims") {
+		got := mustOK(IssuerSessionClaims(c.str("kind"), c.str("via")))(t, c.path)
+		eqJSON(t, c.path+".claims", got, c.raw("claims"))
+		c.str("name")
+		c.done()
+		n.add(1)
+	}
+
 	for _, c := range f.recs("jwk_thumbprints") {
 		j := c.obj("jwk")
 		eqStr(t, c.path+".kid", mustOK(P256JWKThumbprint(j.str("x"), j.str("y")))(t, c.path), c.str("kid"))
@@ -126,6 +148,20 @@ func checkIssuer(t *testing.T, f *rec, n *counter) {
 		} else {
 			c.str("signer_pub")
 		}
+		expectCode(t, c, err)
+		c.str("name")
+		c.done()
+		n.add(1)
+	}
+	for _, c := range f.recs("list_invalid") {
+		_, _, err := VerifyIssuerList(c.raw("doc"), aud, c.i64("now"))
+		expectCode(t, c, err)
+		c.str("name")
+		c.done()
+		n.add(1)
+	}
+	for _, c := range f.recs("session_claims_invalid") {
+		_, err := IssuerSessionClaims(c.str("kind"), c.str("via"))
 		expectCode(t, c, err)
 		c.str("name")
 		c.done()
