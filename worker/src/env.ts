@@ -31,6 +31,11 @@ export interface Env {
    */
   VAULT_LEASES_ENABLED?: string;
   /**
+   * Member invitations (ADR 0003): the `/v1/vaults/:vid/invitations` routes serve only when
+   * exactly "true". Off by default and in production; staging turns it on for smoke tests.
+   */
+  VAULT_INVITATIONS_ENABLED?: string;
+  /**
    * Refuse a new `role_set` without a signed log fence (spec §5). "false" in every
    * environment until the CLIs that sign the fence have replaced older ones; any
    * other value, or none, refuses (fail closed).
@@ -100,6 +105,11 @@ export function inputRequestsEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED
 /** Whether the sandbox lease routes serve: remote access on and the lease flag exactly "true" (fail closed). */
 export function leasesEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_ISSUER_MODE' | 'VAULT_LEASES_ENABLED'>): boolean {
   return remoteAccessEnabled(env) && env.VAULT_LEASES_ENABLED === 'true';
+}
+
+/** Whether the member invitation routes serve (fail closed: anything but exactly "true" is off). */
+export function invitationsEnabled(env: Pick<Env, 'VAULT_INVITATIONS_ENABLED'>): boolean {
+  return env.VAULT_INVITATIONS_ENABLED === 'true';
 }
 
 /** Whether a new unfenced `role_set` is refused (fail closed: anything but exactly "false" refuses). */

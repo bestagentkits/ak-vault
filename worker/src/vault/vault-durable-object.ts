@@ -69,7 +69,9 @@ import {
 import { createLease, fetchLease, getLease, grantLease, leaseStatus, listLeases, revokeLease } from './lease-store.js';
 import { enforceRateLimit, requireRateBudget } from './request-guard.js';
 import { authorize, preflightGenesis, type Authorized } from './vault-authorization.js';
-import { isMutation, type VaultRequest } from './vault-request.js';
+import { isInviteIdentityOp, isMutation, type VaultRequest } from './vault-request.js';
+import { MISSING_VAULT_LOOKUP, cancelInvitation, nextInvitationPurgeAt, sweepInvitations, createInvitation, getInvitation, getJoinDocument, listInvitations, postAccept, postJoin, postOffer, postReveal } from './invitation-store.js';
+import { gateInvitee } from './invitee-gate.js';
 import { applyVaultSchema } from './vault-schema.js';
 import { replayStateFor, setReplayFlushScheduler } from './request-replay-state.js';
 
@@ -88,14 +90,16 @@ export class VaultDurableObject extends DurableObject<Env> {
   private restorePending = false;
   /** Tail of the genesis queue (`serializeGenesis`); in memory, as a genesis never outlives the instance. */
   private genesisQueue: Promise<unknown> = Promise.resolve();
+  /** Tail of the alarm-setting queue, so two callers never interleave get and set. */
+  private alarmQueue: Promise<unknown> = Promise.resolve();
 
   constructor(ctx: DurableObjectState, env: Env) {
     super(ctx, env);
     this.sql = ctx.storage.sql;
     this.membership = new MembershipStore(this.sql);
-    setReplayFlushScheduler(this.sql, (atMs) =>
-      ctx.storage.setAlarm(atMs).catch(() => replayStateFor(this.sql, Date.now()).flushNotScheduled()),
-    );
+    setReplayFlushScheduler(this.sql, (atMs) => {
+      this.scheduleAlarm(atMs).catch(() => replayStateFor(this.sql, Date.now()).flushNotScheduled());
+    });
     // Reading sqlite_master writes nothing; re-running the idempotent schema on an
     // existing vault applies any newly added tables or indexes.
     this.schemaReady = this.sql.exec("SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'meta'").toArray().length > 0;
@@ -109,7 +113,12 @@ export class VaultDurableObject extends DurableObject<Env> {
     }
   }
 
-  /** The only alarm of a vault object: save the request replay state once idle. */
+  /**
+   * The only alarm of a vault object. It saves the request replay state once idle and runs
+   * the invitation sweep (expired joins, lapsed invitations, closed rows past retention).
+   * Both share it through `scheduleAlarm`, which only ever brings it forward; each handler
+   * schedules its own next time again when it runs.
+   */
   override async alarm(): Promise<void> {
     if (!this.schemaReady) return;
     const now = Date.now();
@@ -118,6 +127,38 @@ export class VaultDurableObject extends DurableObject<Env> {
     } catch {
       // Left `active`: the next start refuses proofs from before it (fail closed).
     }
+    const state = this.vaultExists() ? this.membership.state() : null;
+    if (!state) return;
+    try {
+      this.ctx.storage.transactionSync(() => sweepInvitations(this.sql, state, now));
+    } catch {
+      // Rolled back; the rows stay unreadable (expiry is checked on every read) and the
+      // next alarm or invitation request sweeps again.
+    }
+    await this.scheduleInvitationSweep().catch(() => undefined);
+  }
+
+  /** Bring the vault alarm forward to `atMs`; a pending earlier alarm is kept. */
+  private scheduleAlarm(atMs: number): Promise<void> {
+    const run = this.alarmQueue.then(async () => {
+      const pending = await this.ctx.storage.getAlarm();
+      // A pending time not after now is firing or about to; its handler schedules again.
+      if (pending === null || pending <= Date.now() || pending > atMs) await this.ctx.storage.setAlarm(atMs);
+    });
+    this.alarmQueue = run.catch(() => undefined);
+    return run;
+  }
+
+  /** Schedule the alarm for the invitation sweep's next work, if any (at least a second ahead). */
+  private async scheduleInvitationSweep(): Promise<void> {
+    const due = nextInvitationPurgeAt(this.sql);
+    if (due !== null) await this.scheduleAlarm(Math.max(due, Date.now() + 1000));
+  }
+
+  /** After an invitation request, schedule the sweep its rows need; never fails the request. */
+  private async afterInvitationOp(req: VaultRequest, result: ApiResult): Promise<ApiResult> {
+    if (req.op.startsWith('invite.') && this.vaultExists()) await this.scheduleInvitationSweep().catch(() => undefined);
+    return result;
   }
 
   /** True once a genesis has been stored; reads only, never creates storage. */
@@ -150,13 +191,17 @@ export class VaultDurableObject extends DurableObject<Env> {
           validateIdempotencyKey(req.idempotencyKey);
         }
         this.ensureSchema();
-      } else if (!this.vaultExists()) throw new ApiError('not_found');
+      } else if (!this.vaultExists()) {
+        // An invitee gets the uniform refusal of an unknown invitation, after the same lookups.
+        if (isInviteIdentityOp(req.op)) gateInvitee(req, { sql: null, state: null, lookup: MISSING_VAULT_LOOKUP });
+        throw new ApiError('not_found');
+      }
       const auth = this.authorizeAndCharge(req);
-      if (!isMutation(req.op)) return this.read(req, auth);
+      if (!isMutation(req.op)) return await this.afterInvitationOp(req, this.read(req, auth));
       const replayed = req.op === 'lease.fetch' ? null : lookupIdempotent(this.sql, req);
       if (replayed) return replayed;
       if (req.op === 'genesis') return await this.serializeGenesis(() => this.commitGenesis(req, auth));
-      return this.commit(req, auth);
+      return await this.afterInvitationOp(req, this.commit(req, auth));
     } catch (err) {
       return errorResult(toApiError(err));
     }
@@ -215,6 +260,16 @@ export class VaultDurableObject extends DurableObject<Env> {
    * flood the device's own refusals also answer `rate_limited`.
    */
   private authorizeAndCharge(req: VaultRequest): Authorized {
+    if (isInviteIdentityOp(req.op)) {
+      // An outsider chooses its device IDs: its budgets are per account (invitee-gate.ts).
+      try {
+        if (isMutation(req.op)) validateIdempotencyKey(req.idempotencyKey);
+        return authorize(req, this.sql, this.membership);
+      } catch (err) {
+        enforceRateLimit(this.sql, 'invite_refused', req.claims.sub, req.nowMs);
+        throw err;
+      }
+    }
     requireRateBudget(this.sql, 'authorized', req.claims.did, req.nowMs);
     let auth: Authorized;
     try {
@@ -479,6 +534,14 @@ export class VaultDurableObject extends DurableObject<Env> {
         return this.ctx.storage.transactionSync(() => listLeases(this.sql, auth.state, req));
       case 'lease.get':
         return this.ctx.storage.transactionSync(() => getLease(this.sql, auth.state, req));
+      case 'invite.list':
+        return this.ctx.storage.transactionSync(() => listInvitations(this.sql, auth.state, req));
+      case 'invite.get':
+        return this.ctx.storage.transactionSync(() => getInvitation(this.sql, auth.state, req));
+      case 'invite.offer_get':
+        return getJoinDocument(this.sql, req, 'offer');
+      case 'invite.accept_get':
+        return getJoinDocument(this.sql, req, 'invite_accept');
       default:
         throw new ApiError('not_found');
     }
@@ -517,6 +580,18 @@ export class VaultDurableObject extends DurableObject<Env> {
         return grantLease(this.sql, auth.state, req, body);
       case 'lease.revoke':
         return revokeLease(this.sql, auth.state, req, body);
+      case 'invite.create':
+        return createInvitation(this.sql, auth.state, req, body);
+      case 'invite.cancel':
+        return cancelInvitation(this.sql, auth.state, req, body);
+      case 'invite.offer':
+        return postOffer(this.sql, auth.state, req, body);
+      case 'invite.accept':
+        return postAccept(this.sql, auth.state, req, body);
+      case 'invite.join':
+        return postJoin(this.sql, auth.state, req, body);
+      case 'invite.reveal':
+        return postReveal(this.sql, auth.state, req, body);
       case 'checkpoints.post':
         return postCheckpoint(this.sql, this.membership, auth.state, req.claims.did, body);
       case 'audit.post':

@@ -8,13 +8,14 @@
  * channels (item names and values, audit, recovery secrets) on success paths.
  */
 import { env } from 'cloudflare:workers';
-import { randomId, utf8Encode } from '@ak-vault/protocol';
+import { b64decode, b64encode, encodeInviteCode, randomId, utf8Encode } from '@ak-vault/protocol';
 import { afterEach, beforeEach, describe, expect, it, vi, type MockInstance } from 'vitest';
 import { LIMITS } from '../src/limits.js';
 import { call, createDevice, fetchRaw, type CallResult } from './helpers/api-client.js';
 import { dumpDurableObject, findLeak } from './helpers/disclosure-scan.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 import { hmac } from './helpers/webhook.js';
+import { acceptFor, created, inviteeCall, invitesPath, joinBody, joinPath, joined, joiner, ownerCall, revealed } from './helpers/invitation-client.js';
 
 // All synthetic; URL- and header-safe so each reaches the code path it targets.
 const CANARY_NAME = `CANARY_NAME_${randomId()}`;
@@ -122,5 +123,46 @@ describe('red team: planted plaintext in attacker-controlled request surfaces', 
     // Nothing was created under a malformed or canary vault path.
     const stray = await dumpDurableObject(env.VAULT.get(env.VAULT.idFromName(CANARY_PATH)));
     expect(stray.text).toBe('');
+  });
+});
+
+describe('red team: member invitation fields', () => {
+  it('no invite secret or code reaches a response, log or dump, and logs carry no invitation field', async () => {
+    const fx = await VaultFixture.create('shared');
+    const inv = await created(fx);
+    const code = encodeInviteCode({
+      vault_origin: 'https://vault.agentkit.best',
+      vault_id: fx.vaultId,
+      invite_id: inv.invitation.invite_id,
+      role: inv.invitation.role,
+      secret: inv.secret,
+      trust_anchor: fx.owner.keys.record.sign_pub,
+      inviter_sign_pub: fx.owner.keys.record.sign_pub,
+    });
+    const label = `canary-label-${randomId().slice(0, 8)}`;
+    const seen: Seen[] = [];
+    const j = await joined(fx, inv, { label });
+    const offer = await revealed(fx, inv, j);
+    seen.push(fromCall(await ownerCall(fx.owner, 'POST', joinPath(fx, inv, j.commit, 'accept'), { invite_accept: acceptFor(fx, inv, j, offer) })));
+    seen.push(fromCall(await inviteeCall(j.device, 'GET', joinPath(fx, inv, j.commit, 'offer'))));
+    seen.push(fromCall(await ownerCall(fx.owner, 'GET', invitesPath(fx.vaultId))));
+    // Refused joins: a canary secret, the code itself in the body, and a replayed secret on a wrong path.
+    const other = joiner(fx, inv);
+    const canarySecret = b64encode(utf8Encode(CANARY_VALUE.slice(0, 16).padEnd(16, 'x')));
+    seen.push(fromCall(await inviteeCall(other.device, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/joins`), joinBody(fx, inv, other, canarySecret))));
+    seen.push(fromCall(await inviteeCall(other.device, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/joins`), { join: { ...(joinBody(fx, inv, other)['join'] as object), code } })));
+    seen.push(fromCall(await inviteeCall(other.device, 'POST', invitesPath(fx.vaultId, `/${randomId()}/joins`), joinBody(fx, inv, other))));
+
+    const secretBytes = b64decode(inv.secret);
+    const responses = seen.map((x) => x.text).join('\n');
+    expect(findLeak(responses, [secretBytes, inv.secret, code, CANARY_VALUE])).toBeNull();
+    const logs = logged();
+    expect(logs).toContain('/invitations');
+    expect(findLeak(logs, [secretBytes, inv.secret, code, label, fx.vaultId, inv.invitation.invite_id, j.commit, j.device.account, j.device.keys.record.device_id])).toBeNull();
+    const vault = await dumpDurableObject(env.VAULT.get(env.VAULT.idFromName(fx.vaultId)));
+    expect(vault.tables).toEqual(expect.arrayContaining(['invitations', 'invite_joins']));
+    // Only secret_hash is stored; the code and secret never are, in any encoding.
+    expect(findLeak(vault.text, [secretBytes, inv.secret, code, canarySecret])).toBeNull();
+    expect(vault.text).toContain(inv.invitation.secret_hash);
   });
 });

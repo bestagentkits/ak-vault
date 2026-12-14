@@ -85,6 +85,8 @@
         "VAULT_INPUT_REQUESTS_ENABLED": "true",
         // Sandbox secret leases (ADR 0007).
         "VAULT_LEASES_ENABLED": "true",
+        // Member invitations (ADR 0003), staging only for smoke tests; unset (off) in production.
+        "VAULT_INVITATIONS_ENABLED": "true",
         "VAULT_REFUSE_LEGACY_ROLE_SET": "true"
       }
     }

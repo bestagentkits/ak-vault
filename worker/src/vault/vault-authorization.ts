@@ -48,7 +48,9 @@ import { hasIdempotentResult } from './idempotency.js';
 import { hasRecoveryBundle } from './recovery-store.js';
 import { parseBodyObject, requireKeys } from './request-body.js';
 import { enforceRateLimit, enforceRole, memberDevice, requireRateBudget, requireScope, verifyRequestProof, type RoleRule } from './request-guard.js';
-import { isLeaseIdentityOp, isMutation, type LeaseIdentityOp, type VaultOp, type VaultRequest } from './vault-request.js';
+import { sqlInviteLookup } from './invitation-store.js';
+import { gateInvitee } from './invitee-gate.js';
+import { isInviteIdentityOp, isLeaseIdentityOp, isMutation, type InviteIdentityOp, type LeaseIdentityOp, type VaultOp, type VaultRequest } from './vault-request.js';
 
 const READ: readonly Scope[] = ['vault:read'];
 const WRITE: readonly Scope[] = ['vault:write'];
@@ -61,7 +63,7 @@ const WRITE: readonly Scope[] = ['vault:write'];
  * epoch, without a checkpoint and within `machine_audit_entries_per_device`
  * (enforced in the audit store). A human `reader` stays refused.
  */
-const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdentityOp>, { scope: readonly Scope[]; role: RoleRule }> = {
+const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdentityOp | InviteIdentityOp>, { scope: readonly Scope[]; role: RoleRule }> = {
   'membership.get': { scope: READ, role: 'any_device' },
   'wraps.get': { scope: READ, role: 'any_device' },
   'item.get': { scope: READ, role: 'any_device' },
@@ -96,6 +98,14 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
   'lease.get': { scope: READ, role: 'writer' },
   'lease.grant': { scope: WRITE, role: 'writer' },
   'lease.revoke': { scope: WRITE, role: 'writer' },
+  // Member invitations (spec §9.10, ADR 0003 D9): human owner devices only; editors and readers
+  // see nothing of them. A browser session may list and read (refused on the writes below).
+  'invite.create': { scope: WRITE, role: 'human_owner' },
+  'invite.list': { scope: READ, role: 'human_owner' },
+  'invite.get': { scope: READ, role: 'human_owner' },
+  'invite.cancel': { scope: WRITE, role: 'human_owner' },
+  'invite.offer': { scope: WRITE, role: 'human_owner' },
+  'invite.accept': { scope: WRITE, role: 'human_owner' },
 };
 
 /**
@@ -105,7 +115,7 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
  * `owner_key` session whose token carries `recovery_identity: true`; the relay refuses `browser`
  * at its upgrade.
  */
-const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel', 'audit.prune']);
+const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel', 'audit.prune', 'invite.create', 'invite.cancel', 'invite.offer', 'invite.accept']);
 
 /** Ops only a `browser` (dashboard) session may call: the person's side of a human write request (spec §3.10). */
 const BROWSER_ONLY: ReadonlySet<VaultOp> = new Set<VaultOp>(['writereq.get', 'writereq.close']);
@@ -302,6 +312,7 @@ export function authorize(req: VaultRequest, sql: SqlStorage, store: MembershipS
   if (req.op === 'membership.post') return authorizeMembershipPost(req, sql, store);
   const state = store.requireState();
   if (isLeaseIdentityOp(req.op)) return authorizeLeaseIdentity(req, sql, state);
+  if (isInviteIdentityOp(req.op)) return { state, device: null, ...gateInvitee(req, { sql, state, lookup: sqlInviteLookup(sql, state, req.nowMs) }) };
   // The bundle is only ever fetched this way; a membership read takes this path only
   // when the caller presents its key, so other non-member reads stay `forbidden`.
   const recoveryIdentity = req.op === 'recovery.get' || (req.op === 'membership.get' && req.deviceKey !== null);

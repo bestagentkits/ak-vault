@@ -171,6 +171,36 @@ export const REMOTE_ACCESS_LIMITS = {
   lease_identity_requests_per_window: 60,
 } as const;
 
+/**
+ * Member invitation limits (spec §3.15, §9.10, ADR 0003 D4). `GET /v1/meta` publishes them
+ * beside `LIMITS` only where invitations are enabled. They protect the Worker's availability
+ * only: the security bound on offers (`a`) and wrong SAS entries is kept by the inviter device.
+ */
+export const INVITATION_LIMITS = {
+  /** Open invitations per vault. */
+  invitations_open_per_vault: 16,
+  /** Open and closed (retained) invitations per vault; past it the oldest closed ones are dropped. */
+  invitations_retained_per_vault: 64,
+  /** Lifetime a client gives an invitation when the owner names none. */
+  invitation_ttl_default_s: 24 * 60 * 60,
+  /** Longest invitation lifetime (`exp - iat`), the protocol bound. */
+  invitation_ttl_max_s: 72 * 60 * 60,
+  /** A join expires this long after its commit unless the owner has signed its `invite_accept`. */
+  invite_join_ttl_s: 15 * 60,
+  /** Live joins one account may hold per invitation (a newer join replaces the older one). */
+  invite_joins_live_per_account: 1,
+  /** Signed cancellations stored per invitation: join-scoped ones up to one less than this, the last slot kept for scope `invitation`. */
+  invitation_cancellations_max: 8,
+  /** A closed invitation (accepted, cancelled, expired or void) and its accepted join are kept this long, then purged. */
+  invitation_retention_s: 24 * 60 * 60,
+  /**
+   * Per account, per vault, per rate window: requests by an outsider on the invitation path
+   * (join, reveal, offer and `invite_accept` reads) whose proof verifies, whatever device ID
+   * the token names. Its refusals are counted per account too, never per device ID.
+   */
+  invite_identity_requests_per_window: 30,
+} as const;
+
 export const PROTOCOL_VERSIONS = ['akv1'] as const;
 
 /** Worker build version reported by `/healthz` and `/v1/meta`. */

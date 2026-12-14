@@ -1297,7 +1297,7 @@ cancellation or another join never ends an invitation. A document that fails
 verification is shown as unverifiable, never as an invitation. `void` and the join expiry
 are Worker availability state. Create, offer, approve and cancel need an owner human
 device; editors and readers see nothing of it. The routes, the Worker limits and the
-outsider reads land with [#128](https://github.com/bestagentkits/ak-vault/issues/128).
+outsider reads are in §9.10.
 
 Vectors (`invite.json`): byte-exact signing of the invitation, offer, `invite_accept`
 and both cancellations; the code round trip, whitespace and origin checks; the commit and
@@ -2121,9 +2121,8 @@ devices that honor it, not what a vault member can decrypt (§3).
    and a join only when its `secret` hashes to the invitation's `secret_hash`. Unknown
    vault, unknown invitation, wrong secret, expired and void invitations answer the same
    `403 forbidden`. Other joins, the invitation list and the membership log stay
-   unreadable to such a device; its routes and limits are defined with the Worker
-   ([#128](https://github.com/bestagentkits/ak-vault/issues/128)) and are not served
-   before then. A device of an `api_key_device`
+   unreadable to such a device; its routes and limits are in §9.10 (the joining device
+   may still read its own `invite_accept` once its `member_add` has landed). A device of an `api_key_device`
    session (an AgentKit API key exchanged for a revocable device session) may create a
    new vault with genesis and, once enrolled, acts as a member under its role; it joins an
    existing vault only through a `device_add` signed by an existing owner device, never
@@ -2642,6 +2641,104 @@ the bootstrap-enrolled key may take the recovery identity (§9 item 4). The same
 is the remedy after a suspected compromise of any human key, because it revokes every
 key at once, including keys the owner does not know about.
 
+### 9.10 Invitation routes
+
+Served only where the deployment sets `VAULT_INVITATIONS_ENABLED` to exactly `true` (every
+route below answers `404` otherwise), independent of remote access; while the kill switch is
+off they answer `503 sync_disabled` like every other `/v1` path. The flag is also independent
+of the issuer mode: a standalone issuer deployment (§9.9) serves these routes the same way
+when it sets the flag. A standalone issuer mints only `owner_key` and `machine` sessions,
+though, and serves one account, so no device there passes the invitee identity below (it
+needs an `email_otp` session) and an invitation cannot be completed in that mode. Bodies are JSON objects;
+unknown keys are `bad_request`. `{iid}` is an `invite_id`, `{commit}` a join `commit` (b64 of
+32 bytes). The owner routes run the shared pipeline (items 1 to 4) and need a human `owner`
+device; editors, readers and `machine` devices are `403 forbidden`. The invitee routes take
+the invitee identity below.
+
+| Route | Op | Scope | Who |
+|---|---|---|---|
+| `POST /v1/vaults/{vid}/invitations` | `invite.create` | `vault:write` | human `owner` device, not `browser` |
+| `GET /v1/vaults/{vid}/invitations[?state=open\|all]` | `invite.list` | `vault:read` | human `owner` device (`browser` included) |
+| `GET /v1/vaults/{vid}/invitations/{iid}` | `invite.get` | `vault:read` | human `owner` device (`browser` included) |
+| `POST /v1/vaults/{vid}/invitations/{iid}/cancel` | `invite.cancel` | `vault:write` | human `owner` device, not `browser` |
+| `POST /v1/vaults/{vid}/invitations/{iid}/joins/{commit}/offer` | `invite.offer` | `vault:write` | the inviter device, not `browser` |
+| `POST /v1/vaults/{vid}/invitations/{iid}/joins/{commit}/accept` | `invite.accept` | `vault:write` | the inviter device, not `browser` |
+| `POST /v1/vaults/{vid}/invitations/{iid}/joins` | `invite.join` | `vault:write` | invitee identity with the invite `secret` |
+| `GET /v1/vaults/{vid}/invitations/{iid}/joins/{commit}/offer` | `invite.offer_get` | `vault:read` | invitee identity of that join |
+| `POST /v1/vaults/{vid}/invitations/{iid}/joins/{commit}/reveal` | `invite.reveal` | `vault:write` | invitee identity of that join |
+| `GET /v1/vaults/{vid}/invitations/{iid}/joins/{commit}/accept` | `invite.accept_get` | `vault:read` | invitee identity of that join, or its device once added |
+
+- **Invitee identity** (item 4, ADR 0003 D4). An `email_otp` session (any other kind
+  `403 forbidden`), `AKV-Device-Key` = the device's `sign_pub` with token `did` =
+  `kid(sign_pub)` (`401 unauthorized` otherwise), the item-2 proof under that key, the
+  item-3 lookup always made (no short-lived exemption), a device that is neither a current
+  nor a removed device of the vault, of an account that is not a member. A join also needs
+  an open invitation whose `secret_hash` is `sha256(secret)`; the other three need a live
+  join of the caller's `sub` and `did` (and the same key) under `{commit}`, of an open
+  invitation, or for `invite.accept_get` an accepted one, whose joining device may then also
+  be a current device of the vault. Unknown vault, unknown invitation, wrong secret, an
+  expired, void, cancelled or accepted invitation and another caller's join answer the same
+  `403 forbidden`; a vault that does not exist runs the same lookups and stores nothing.
+  Requests whose proof verifies spend a per-account budget
+  (`invite_identity_requests_per_window`) and refusals a per-account refused budget
+  (`rate_requests_per_window`), never a per-device one. A wrong secret spends nothing of the
+  invitation.
+- **Create.** `{"invitation":<doc>}`; the server runs `verifyInvitation` (§3.15) against its
+  stored chain at its own clock and refuses an `inviter` other than the token `did`
+  (`forbidden`), a used `invite_id` (`409 conflict`) and more than
+  `invitations_open_per_vault` open invitations (`403 quota_exceeded`); past
+  `invitations_retained_per_vault` the oldest closed ones are dropped. Response `201`
+  `{"invite_id","state":"open","expires_at"}`.
+- **List and get.** `{"invitations":[…]}` newest first (`state=open`, the default, or
+  `all`), or one entry: `invite_id, state, created_at, expires_at, closed_at?`, the signed
+  `invitation`, the signed `cancellations` and `joins`, each `commit, account, device_id,
+  sign_pub, created_at, expires_at` (null once its `invite_accept` is stored) and, once
+  posted, `offer`, `reveal` and `invite_accept`. `state` is Worker availability state:
+  `open`; `accepted` once the chain holds the device record an `invite_accept` binds;
+  `cancelled`; `expired` (`now >= exp`); `void` (its inviter is no longer a current human
+  owner device with the key it signed with). A reader still verifies every document and
+  derives its own state (§3.15); the account and the label are the only invitee identity
+  shown.
+- **Cancel.** `{"cancel":<doc>}` signed by the calling owner device (`verifyInviteCancel`;
+  `author` = token `did`). Scope `invitation` closes an open invitation and is always
+  accepted while it is open. Scope `join` deletes the unaccepted join whose device record
+  hashes to `joiner_record_hash`, if it is still stored, and leaves the invitation open; the
+  cancellation is recorded even when a newer join of the same account already replaced that
+  join, so the wrong-SAS outcome (ADR 0003 D6) stays beside the chain. A join cancellation
+  for a join holding an `invite_accept`, or a second one for the same `joiner_record_hash`, is
+  `409`. An invitation stores at most `invitation_cancellations_max` cancellations: join
+  cancellations stop at one fewer (`409`), so the last slot is always free for scope
+  `invitation`. A closed invitation is `409`. Response `200` `{"invite_id","state"}`.
+- **Join.** `{"join":<join>}` (§3.15) with `vault_id` and `invite_id` of the path
+  (`bad_request` otherwise). The server stores the commit with the token `sub`, `did` and
+  `AKV-Device-Key` and returns `201` `{"invite_id","commit","expires_at"}`; the join expires
+  `invite_join_ttl_s` after it unless its `invite_accept` is stored. A join never ends or
+  uses up the invitation and there is no per-invitation cap; an account holds one live join
+  per invitation, and a newer join replaces it unless it holds an `invite_accept` (`409`).
+  A reused commit is `409`.
+- **Offer.** `{"offer":<offer>}` from the inviter device only (`forbidden` for any other
+  device, `initiator` or checkpoint author): `vault_id`, `invite_id` and `commit` of the
+  path (`bad_request`), the embedded invitation byte-identical to the stored one
+  (`bad_request`), the offer and checkpoint signatures under the inviter's key
+  (`invalid_signature`), a live join (`not_found`). One offer per join, none while another
+  join's offer has no `invite_accept`, and `attempt` above every earlier offer of the
+  invitation (`409` for each). Response `201` `{"invite_id","commit","attempt"}`.
+- **Reveal.** `{"reveal":<reveal>}` naming the path's commit (`bad_request`), after its offer
+  and once (`409`); it must recompute to the commit and carry the attested device ID,
+  account and `sign_pub` and the invited role (`forbidden`). Response `201`.
+- **Accept.** `{"invite_accept":<doc>}` from the inviter device after the reveal (`409`
+  before it or for a second one per invitation): signature under its key
+  (`invalid_signature`), `joiner_record_hash` of the revealed record and `transcript_hash`
+  of this offer and reveal (`forbidden`). Response `201`.
+- **Invitee reads.** `{"offer":<offer>}` and `{"invite_accept":<doc>}`, or `not_found`
+  before it is posted.
+- **Expiry and purge.** A closed invitation keeps only an accepted join; it, its
+  cancellations and that join are purged `invitation_retention_s` after it closed. Lapsed
+  rows are unreadable at once (every read checks expiry) and are deleted by the vault's
+  Durable Object alarm, which is set for the next join expiry, invitation `exp` or end of
+  retention, and by any invitation request in the meantime. An invitation voided by a
+  membership change is closed at the next such sweep, at the latest at its `exp`.
+
 ## 10. Errors and limits
 
 Errors are `{"error":{"code","message"}}` with stable codes: `unauthorized`,
@@ -2657,7 +2754,8 @@ do not know. The removal and role fences (§5) return `bad_request` with `reason
 `log_fence_ahead` (the signed `log_fence` is above the current head) or
 `log_head_mismatch` (the signed `log_head` is not the stored head at the fence); other
 `bad_request` refusals carry no `reason`.
-Limits are published by `GET /v1/meta` and owned by `worker/src/limits.ts`.
+Limits are published by `GET /v1/meta` and owned by `worker/src/limits.ts`; the
+member invitation limits (§9.10) appear there only where invitations are enabled.
 Request budgets are fixed windows of `rate_window_seconds`: per device, per vault,
 `rate_requests_per_window` for requests that pass authorization and as many again for
 requests the vault refuses at authorization; and per account, per vault,
@@ -3077,3 +3175,7 @@ under an earlier revision does not verify and is reset rather than migrated.
   External-issuer deployments change nothing except that they now refuse `owner_key`,
   which no issuer minted before. Vectors: new `issuer.json` (including `list_requests`,
   `list_invalid`, `session_claims`); existing files are unchanged.
+- **2026-12 (issue #128):** the member invitation routes, additive: §9.10 defines the
+  owner routes, the invitee identity and its four routes, and the invitation limits,
+  behind `VAULT_INVITATIONS_ENABLED`; §9 item 4 lets the joining device read its own
+  `invite_accept` after its `member_add`. No existing wire body, route or vector changes.

@@ -12,7 +12,7 @@
 import { isAkvError, verifyProof, type DeviceRecord, type MembershipState, type TransportProof } from '@ak-vault/protocol';
 import type { Scope } from '../auth/jwt-verify.js';
 import { ApiError } from '../http/errors.js';
-import { LIMITS, REMOTE_ACCESS_LIMITS } from '../limits.js';
+import { INVITATION_LIMITS, LIMITS, REMOTE_ACCESS_LIMITS } from '../limits.js';
 import { replayStateFor } from './request-replay-state.js';
 import type { VaultRequest } from './vault-request.js';
 
@@ -27,15 +27,20 @@ export type RoleRule = 'any_device' | 'writer' | 'human_owner' | 'audit_appender
  * request on the recovery-identity path whose proof verifies, so device IDs the
  * caller chooses cannot multiply that path's budget. Per account
  * (`lease_identity_requests_per_window`): `lease_identity`, the same for the sandbox
- * lease-identity path, whose request keys the caller also chooses.
+ * lease-identity path, whose request keys the caller also chooses. Per account
+ * (`invite_identity_requests_per_window`): `invite_identity` for the invitee path, and
+ * `invite_refused` (`rate_requests_per_window`) for its refusals, since an outsider
+ * chooses its device IDs too.
  */
-export type RateBucket = 'authorized' | 'refused' | 'recovery_identity' | 'lease_identity';
+export type RateBucket = 'authorized' | 'refused' | 'recovery_identity' | 'lease_identity' | 'invite_identity' | 'invite_refused';
 
 const RATE_BUCKETS: Record<RateBucket, number> = {
   authorized: LIMITS.rate_requests_per_window,
   refused: LIMITS.rate_requests_per_window,
   recovery_identity: LIMITS.recovery_identity_requests_per_window,
   lease_identity: REMOTE_ACCESS_LIMITS.lease_identity_requests_per_window,
+  invite_identity: INVITATION_LIMITS.invite_identity_requests_per_window,
+  invite_refused: LIMITS.rate_requests_per_window,
 };
 
 interface RateWindow {
