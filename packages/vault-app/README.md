@@ -62,8 +62,15 @@ devices show only an 8-character prefix of their ID.
 It never writes membership. The Worker refuses a `browser` session on every
 membership POST, and ADR 0002 D1 limits browser enrollment to owner accounts, so
 inviting, removing, changing a role and rekeying stay with an owner CLI device.
-Protocol v1 has no pending-invitation state, so the screen says nothing is waiting
-on the server. Write controls follow the verified role and a pending rekey; a write
+Where the deployment publishes the invitation limits in `/v1/meta`
+(`VAULT_INVITATIONS_ENABLED`), an owner's browser also lists the vault's member
+invitations read-only (ADR 0003 D9): it verifies every invitation, offer, reveal,
+`invite_accept` and cancellation against the verified chain and derives `pending`,
+`joined`, `accepted`, `cancelled`, `expired` or `void` itself, never from the Worker's
+`state`. An invitation whose signature does not verify is shown as unverifiable. A
+joiner appears by account ID and, once its reveal is bound to the owner-signed offer,
+its label (as text); never by email. Editors and readers see only that owners handle
+invitations. Elsewhere the screen says nothing is waiting on the server. Write controls follow the verified role and a pending rekey; a write
 the Worker refuses re-pulls the chain first, so a demoted role shows an explanation
 and a removed device still shows the removed view.
 

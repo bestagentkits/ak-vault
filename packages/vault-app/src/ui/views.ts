@@ -537,7 +537,7 @@ function vaultScreen(c: AppController, s: Extract<Screen, { kind: 'vault' }>, vs
       !s.canWrite ? h('p', { class: 'notice notice-info', role: 'status', 'data-testid': 'read-only' }, ['Your role in this vault is reader, so this browser can list metadata only.']) : null,
       pendingApprovalsPanel(c, s.approvals),
       tabs(vs, rerender),
-      vs.tab === 'members' ? membersScreen(s.membership) : null,
+      vs.tab === 'members' ? membersScreen(s.membership, s.invitations) : null,
       vs.tab === 'secrets' ? rotationSummary(s) : null,
       vs.tab === 'secrets' ? setForm : null,
       vs.tab === 'secrets' ? h('section', {}, [
