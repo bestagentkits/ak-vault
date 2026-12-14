@@ -5,7 +5,7 @@
  * invitation, the accepted state once the `member_add` lands, and expiry and purge.
  */
 import { env } from 'cloudflare:workers';
-import { runInDurableObject } from 'cloudflare:test';
+import { runDurableObjectAlarm, runInDurableObject } from 'cloudflare:test';
 import { describe, expect, it } from 'vitest';
 import { b64encode, createDeviceKeys, randomBytes, randomId } from '@ak-vault/protocol';
 import { INVITATION_LIMITS as L, LIMITS, REMOTE_ACCESS_LIMITS } from '../src/limits.js';
@@ -225,9 +225,41 @@ describe('invitations: owner refusals (D9)', () => {
     expect(cancel.json.state).toBe('open');
     expect((await post(b.commit, 2)).json.error.code).toBe('conflict'); // the attempt stays spent
     expect((await post(b.commit, 3)).status).toBe(201);
-    // A join cancellation for no revealed join is not_found.
-    const none = await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, inv, fx.owner, 'join', a.device.keys.record) });
-    expect(none.json.error.code).toBe('not_found');
+    // A second join cancellation of the same record is conflict.
+    const again = await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, inv, fx.owner, 'join', a.device.keys.record) });
+    expect(again.json.error.code).toBe('conflict');
+  });
+
+  it('records a join cancellation whose join a newer join of the same account replaced', async () => {
+    const fx = await VaultFixture.create('shared');
+    const inv = await created(fx);
+    const a = await joined(fx, inv);
+    await revealed(fx, inv, a);
+    // The joiner starts over (a new commit) before the owner's wrong SAS entry is sent.
+    const again = await joined(fx, inv, { account: a.device.account });
+    const res = await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, inv, fx.owner, 'join', a.device.keys.record) });
+    expect(res.status).toBe(200);
+    expect(res.json.state).toBe('open');
+    const view = (await list(fx)).json.invitations[0];
+    expect(view.cancellations).toHaveLength(1);
+    expect(view.cancellations[0]).toMatchObject({ scope: 'join' });
+    expect(view.joins.map((j: { commit: string }) => j.commit)).toEqual([again.commit]);
+  });
+
+  it('caps join cancellations one below invitation_cancellations_max and always accepts the invitation cancel', async () => {
+    const fx = await VaultFixture.create('shared');
+    const inv = await created(fx);
+    const path = invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/cancel`);
+    const record = () => createDeviceKeys({ account: `acct-${randomId()}`, role: inv.invitation.role, kind: 'human' }).record;
+    for (let i = 0; i < L.invitation_cancellations_max - 1; i++) {
+      expect((await ownerCall(fx.owner, 'POST', path, { cancel: cancelFor(fx, inv, fx.owner, 'join', record()) })).status).toBe(200);
+    }
+    expect((await ownerCall(fx.owner, 'POST', path, { cancel: cancelFor(fx, inv, fx.owner, 'join', record()) })).json.error.code).toBe('conflict');
+    const end = await ownerCall(fx.owner, 'POST', path, { cancel: cancelFor(fx, inv, fx.owner, 'invitation') });
+    expect(end.json.state).toBe('cancelled');
+    const view = (await list(fx, fx.owner, '?state=all')).json.invitations[0];
+    expect(view.cancellations).toHaveLength(L.invitation_cancellations_max);
+    expect(view.state).toBe('cancelled');
   });
 
   it('refuses an offer carrying another invitation or a foreign checkpoint signature', async () => {
@@ -302,6 +334,28 @@ describe('invitations: expiry, void and purge', () => {
     expect((await list(fx, fx.owner, '?state=all')).json.invitations).toHaveLength(1);
     await storage(fx, (sql) => sql.exec('UPDATE invitations SET closed_at = ?', Date.now() - L.invitation_retention_s * 1000 - 1));
     expect((await list(fx, fx.owner, '?state=all')).json.invitations).toHaveLength(0);
+    expect(await storage(fx, (sql) => sql.exec('SELECT COUNT(*) AS n FROM invitations').one()['n'])).toBe(0);
+  });
+
+  it('purges from the vault alarm, with no request: expired joins, then closed invitations past retention', async () => {
+    const fx = await VaultFixture.create('shared');
+    const stub = env.VAULT.get(env.VAULT.idFromName(fx.vaultId));
+    const inv = await created(fx);
+    const j = await joined(fx, inv);
+    const joinExpiry = await storage(fx, (sql) => sql.exec('SELECT expires_at FROM invite_joins').one()['expires_at'] as number);
+    // The alarm is due no later than the join's expiry.
+    const pending = await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => s.storage.getAlarm());
+    expect(pending).not.toBeNull();
+    expect(pending!).toBeLessThanOrEqual(joinExpiry);
+    await storage(fx, (sql) => sql.exec('UPDATE invite_joins SET expires_at = ? WHERE join_commit = ?', Date.now() - 1, j.commit));
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
+    expect(await storage(fx, (sql) => sql.exec('SELECT COUNT(*) AS n FROM invite_joins').one()['n'])).toBe(0);
+
+    await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, inv, fx.owner, 'invitation') });
+    await storage(fx, (sql) => sql.exec('UPDATE invitations SET closed_at = ?', Date.now() - L.invitation_retention_s * 1000 - 1));
+    // The closed invitation keeps an alarm pending for its end of retention.
+    expect(await runInDurableObject(stub, (_i: unknown, s: DurableObjectState) => s.storage.getAlarm())).not.toBeNull();
+    expect(await runDurableObjectAlarm(stub)).toBe(true);
     expect(await storage(fx, (sql) => sql.exec('SELECT COUNT(*) AS n FROM invitations').one()['n'])).toBe(0);
   });
 

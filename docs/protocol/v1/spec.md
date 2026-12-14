@@ -2498,10 +2498,15 @@ the invitee identity below.
   derives its own state (§3.15); the account and the label are the only invitee identity
   shown.
 - **Cancel.** `{"cancel":<doc>}` signed by the calling owner device (`verifyInviteCancel`;
-  `author` = token `did`). Scope `invitation` closes an open invitation; scope `join`
-  deletes the revealed join whose device record hashes to `joiner_record_hash`
-  (`not_found` if none) and leaves the invitation open. A closed invitation is `409`.
-  Response `{"invite_id","state"}`.
+  `author` = token `did`). Scope `invitation` closes an open invitation and is always
+  accepted while it is open. Scope `join` deletes the unaccepted join whose device record
+  hashes to `joiner_record_hash`, if it is still stored, and leaves the invitation open; the
+  cancellation is recorded even when a newer join of the same account already replaced that
+  join, so the wrong-SAS outcome (ADR 0003 D6) stays beside the chain. A join cancellation
+  for a join holding an `invite_accept`, or a second one for the same `joiner_record_hash`, is
+  `409`. An invitation stores at most `invitation_cancellations_max` cancellations: join
+  cancellations stop at one fewer (`409`), so the last slot is always free for scope
+  `invitation`. A closed invitation is `409`. Response `200` `{"invite_id","state"}`.
 - **Join.** `{"join":<join>}` (§3.15) with `vault_id` and `invite_id` of the path
   (`bad_request` otherwise). The server stores the commit with the token `sub`, `did` and
   `AKV-Device-Key` and returns `201` `{"invite_id","commit","expires_at"}`; the join expires
@@ -2526,7 +2531,11 @@ the invitee identity below.
 - **Invitee reads.** `{"offer":<offer>}` and `{"invite_accept":<doc>}`, or `not_found`
   before it is posted.
 - **Expiry and purge.** A closed invitation keeps only an accepted join; it, its
-  cancellations and that join are purged `invitation_retention_s` after it closed.
+  cancellations and that join are purged `invitation_retention_s` after it closed. Lapsed
+  rows are unreadable at once (every read checks expiry) and are deleted by the vault's
+  Durable Object alarm, which is set for the next join expiry, invitation `exp` or end of
+  retention, and by any invitation request in the meantime. An invitation voided by a
+  membership change is closed at the next such sweep, at the latest at its `exp`.
 
 ## 10. Errors and limits
 

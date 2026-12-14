@@ -186,7 +186,7 @@ export const INVITATION_LIMITS = {
   invite_join_ttl_s: 15 * 60,
   /** Live joins one account may hold per invitation (a newer join replaces the older one). */
   invite_joins_live_per_account: 1,
-  /** Signed cancellations stored per invitation (join-scoped ones for each spent offer, plus one of scope `invitation`). */
+  /** Signed cancellations stored per invitation: join-scoped ones up to one less than this, the last slot kept for scope `invitation`. */
   invitation_cancellations_max: 8,
   /** A closed invitation (accepted, cancelled, expired or void) and its accepted join are kept this long, then purged. */
   invitation_retention_s: 24 * 60 * 60,

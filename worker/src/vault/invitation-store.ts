@@ -128,7 +128,32 @@ function close(sql: SqlStorage, inviteId: string, next: InvitationWorkerState, n
   else sql.exec('DELETE FROM invite_joins WHERE invite_id = ?', inviteId);
 }
 
-/** Close lapsed invitations, drop expired joins and purge closed rows past retention. Caller holds the transaction. */
+/**
+ * Close lapsed invitations, drop expired joins and purge closed rows past retention. Caller
+ * holds the transaction. Runs on every invitation request and from the vault alarm at
+ * `nextInvitationPurgeAt`.
+ */
+export function sweepInvitations(sql: SqlStorage, state: MembershipState, nowMs: number): void {
+  sweep(sql, state, nowMs);
+}
+
+/**
+ * The earliest time the sweep has work: an open invitation's `exp`, an unaccepted join's
+ * expiry, or a closed invitation's end of retention. Null when there are no invitations.
+ */
+export function nextInvitationPurgeAt(sql: SqlStorage): number | null {
+  const row = sql
+    .exec<{ t: number | null }>(
+      `SELECT MIN(t) AS t FROM (
+         SELECT expires_at AS t FROM invitations WHERE state = 'open'
+         UNION ALL SELECT closed_at + ? FROM invitations WHERE state != 'open'
+         UNION ALL SELECT expires_at FROM invite_joins WHERE accept IS NULL AND expires_at IS NOT NULL)`,
+      L.invitation_retention_s * 1000,
+    )
+    .one();
+  return row.t ?? null;
+}
+
 function sweep(sql: SqlStorage, state: MembershipState, nowMs: number): void {
   for (const row of sql.exec<InvitationRow>("SELECT * FROM invitations WHERE state = 'open'").toArray()) {
     const next = liveStatus(sql, row, state, nowMs);
@@ -248,8 +273,10 @@ export function getInvitation(sql: SqlStorage, state: MembershipState, req: Vaul
 
 /**
  * `POST /invitations/{iid}/cancel` with `{"cancel":<doc>}` signed by the calling owner device
- * (`verifyInviteCancel`). Scope `invitation` closes it; scope `join` deletes the revealed join
- * whose record hashes to `joiner_record_hash` (`not_found` if none) and leaves it open.
+ * (`verifyInviteCancel`). Scope `invitation` closes it and is always accepted while it is open;
+ * scope `join` deletes the unaccepted join whose record hashes to `joiner_record_hash`, if it is
+ * still stored, records the cancellation either way and leaves it open. Join cancellations stop
+ * at `invitation_cancellations_max - 1`, keeping the last slot for scope `invitation`.
  */
 export function cancelInvitation(sql: SqlStorage, state: MembershipState, req: VaultRequest, body: JsonObject): ApiResult {
   const doc = verifyInviteCancel(docOf(body, 'cancel'), state);
@@ -259,10 +286,17 @@ export function cancelInvitation(sql: SqlStorage, state: MembershipState, req: V
   const row = ownerRow(sql, doc.invite_id);
   requireOpen(row);
   const cancellations = JSON.parse(row.cancellations) as JsonObject[];
-  if (cancellations.length > L.invitation_cancellations_max) throw new ApiError('conflict', { message: 'too many cancellations' });
   if (doc.scope === 'join') {
-    const removed = sql.exec('DELETE FROM invite_joins WHERE invite_id = ? AND joiner_record_hash = ? AND accept IS NULL RETURNING join_commit', row.invite_id, doc.joiner_record_hash!).toArray();
-    if (removed.length === 0) throw new ApiError('not_found');
+    // The last slot is kept for the cancellation of the whole invitation, which is always accepted.
+    if (cancellations.length >= L.invitation_cancellations_max - 1) throw new ApiError('conflict', { message: 'too many cancellations' });
+    const hash = doc.joiner_record_hash!;
+    if (cancellations.some((c) => c['scope'] === 'join' && c['joiner_record_hash'] === hash)) throw new ApiError('conflict', { message: 'this join is already cancelled' });
+    if (sql.exec('SELECT 1 FROM invite_joins WHERE invite_id = ? AND joiner_record_hash = ? AND accept IS NOT NULL', row.invite_id, hash).toArray().length > 0) {
+      throw new ApiError('conflict', { message: 'this join has an invite_accept' });
+    }
+    // The join may already be gone (a newer join of its account replaced it); the signed
+    // cancellation is still recorded, so the wrong-SAS outcome stays beside the chain.
+    sql.exec('DELETE FROM invite_joins WHERE invite_id = ? AND joiner_record_hash = ? AND accept IS NULL', row.invite_id, hash);
   }
   cancellations.push(doc as unknown as JsonObject);
   sql.exec('UPDATE invitations SET cancellations = ? WHERE invite_id = ?', JSON.stringify(cancellations), row.invite_id);
