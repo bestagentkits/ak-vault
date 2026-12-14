@@ -71,6 +71,8 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
   'checkpoints.post': { scope: WRITE, role: 'writer' },
   'audit.get': { scope: READ, role: 'any_device' },
   'audit.post': { scope: WRITE, role: 'audit_appender' },
+  // Spec §7 "Pruning": a human owner device only, from a CLI session (`refuseNonCliPrune`).
+  'audit.prune': { scope: WRITE, role: 'human_owner' },
   'recovery.get': { scope: READ, role: 'human_owner' },
   'recovery.put': { scope: WRITE, role: 'human_owner' },
   // Remote access (spec §9.6).
@@ -103,7 +105,7 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
  * `owner_key` session whose token carries `recovery_identity: true`; the relay refuses `browser`
  * at its upgrade.
  */
-const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel']);
+const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel', 'audit.prune']);
 
 /** Ops only a `browser` (dashboard) session may call: the person's side of a human write request (spec §3.10). */
 const BROWSER_ONLY: ReadonlySet<VaultOp> = new Set<VaultOp>(['writereq.get', 'writereq.close']);
@@ -280,8 +282,21 @@ function authorizeLeaseIdentity(req: VaultRequest, sql: SqlStorage, state: Membe
   return { state, device: null, body: isMutation(req.op) ? parseBodyObject(req.body) : null };
 }
 
+/**
+ * Session kinds that may prune the audit stream (spec §7, "Pruning"): an owner's CLI
+ * device, signed in by email OTP or an AgentKit API-key device session. A `browser`
+ * session is refused by `refuseBrowserSession`, a `machine` session here, both before
+ * the proof is consumed; `input` and lease tokens never reach a member op.
+ */
+const AUDIT_PRUNE_KINDS: ReadonlySet<string> = new Set(['email_otp', 'api_key_device']);
+
+function refuseNonCliPrune(req: VaultRequest): void {
+  if (req.op === 'audit.prune' && !AUDIT_PRUNE_KINDS.has(req.claims.kind)) throw new ApiError('forbidden');
+}
+
 export function authorize(req: VaultRequest, sql: SqlStorage, store: MembershipStore): Authorized {
   refuseBrowserSession(req);
+  refuseNonCliPrune(req);
   refuseNonHumanRecovery(req, sql);
   if (req.op === 'genesis') return authorizeGenesis(req, sql);
   if (req.op === 'membership.post') return authorizeMembershipPost(req, sql, store);

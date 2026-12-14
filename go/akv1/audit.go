@@ -136,6 +136,16 @@ type VaultKeyLookup func(keyEpoch int64) ([]byte, bool)
 // than, or with a different entry at, the witnessed (already
 // signature-verified) checkpoint (rollback); reused nonces (bad_request).
 func VerifyAuditChain(entries []any, vaultKeys VaultKeyLookup, vaultID string, keyEpoch, minKeyEpoch int64, witnessed *AuditHead) (AuditChain, error) {
+	return VerifyAuditChainFrom(entries, vaultKeys, vaultID, keyEpoch, minKeyEpoch, witnessed, nil)
+}
+
+// VerifyAuditChainFrom is VerifyAuditChain for a pruned stream (spec §7
+// "Pruning"). With base (from VerifyAuditBase), entry i of entries is seq
+// base.Seq+i, the first entry's AAD prev is base.Prev, its hash must equal
+// base.Head (rollback otherwise, an empty chain included) and its key epoch must
+// not exceed base.MaxKeyEpoch when set (forbidden). A witnessed checkpoint below
+// base.Seq is covered by the base and not compared. A nil base is VerifyAuditChain.
+func VerifyAuditChainFrom(entries []any, vaultKeys VaultKeyLookup, vaultID string, keyEpoch, minKeyEpoch int64, witnessed *AuditHead, base *AuditBase) (AuditChain, error) {
 	if len(entries) > 1_000_000 {
 		return AuditChain{}, badRequest("audit entries must be an array of at most 1000000 entries")
 	}
@@ -185,13 +195,35 @@ func VerifyAuditChain(entries []any, vaultKeys VaultKeyLookup, vaultID string, k
 	if _, err := keyFor(keyEpoch); err != nil {
 		return AuditChain{}, err
 	}
+	first := int64(0)
+	if base != nil {
+		if base.Seq < 1 {
+			return AuditChain{}, badRequest("base.seq must be at least 1")
+		}
+		first = base.Seq
+		// The kept chain must start at the signed base before any entry is opened.
+		if len(parsed) == 0 {
+			return AuditChain{}, newErr(CodeRollback, "audit chain is behind its pruned base")
+		}
+		h, err := AuditEntryHash(parsed[0])
+		if err != nil {
+			return AuditChain{}, err
+		}
+		if h != base.Head {
+			return AuditChain{}, newErr(CodeRollback, "audit chain forks from its pruned base")
+		}
+	}
 	events := make([]AuditChainEntry, 0, len(parsed))
 	hashes := make([]string, 0, len(parsed))
 	lastEpoch := int64(0)
-	for seq, entry := range parsed {
+	for i, entry := range parsed {
+		seq := first + int64(i)
 		epoch, err := ParseEpochTag(entry.Kid)
 		if err != nil {
 			return AuditChain{}, err
+		}
+		if base != nil && i == 0 && base.MaxKeyEpoch > 0 && epoch > base.MaxKeyEpoch {
+			return AuditChain{}, newErr(CodeForbidden, "audit base is past the key epoch its removed author held")
 		}
 		if epoch < lastEpoch {
 			return AuditChain{}, badRequest("audit key epoch decreased along the chain")
@@ -205,12 +237,14 @@ func VerifyAuditChain(entries []any, vaultKeys VaultKeyLookup, vaultID string, k
 			return AuditChain{}, err
 		}
 		prev := ""
-		if seq > 0 {
-			prev = hashes[seq-1]
+		if i > 0 {
+			prev = hashes[i-1]
+		} else if base != nil {
+			prev = base.Prev
 		}
-		result := AuditChainEntry{Seq: int64(seq), KeyEpoch: epoch, Opaque: key == nil}
+		result := AuditChainEntry{Seq: seq, KeyEpoch: epoch, Opaque: key == nil}
 		if key != nil {
-			plaintext, err := openParsedEnvelope(key, entry, AuditAAD(vaultID, int64(seq), prev, epoch))
+			plaintext, err := openParsedEnvelope(key, entry, AuditAAD(vaultID, seq, prev, epoch))
 			if err != nil {
 				return AuditChain{}, err
 			}
@@ -229,17 +263,18 @@ func VerifyAuditChain(entries []any, vaultKeys VaultKeyLookup, vaultID string, k
 		}
 		hashes = append(hashes, h)
 	}
-	if witnessed != nil {
-		if witnessed.Seq < 0 || witnessed.Seq >= int64(len(hashes)) {
+	if witnessed != nil && (witnessed.Seq < 0 || witnessed.Seq >= first) {
+		at := witnessed.Seq - first
+		if at < 0 || at >= int64(len(hashes)) {
 			return AuditChain{}, newErr(CodeRollback, "audit chain is behind the witnessed checkpoint")
 		}
-		if hashes[witnessed.Seq] != witnessed.Head {
+		if hashes[at] != witnessed.Head {
 			return AuditChain{}, newErr(CodeRollback, "audit chain forks from the witnessed checkpoint")
 		}
 	}
 	out := AuditChain{Events: events}
 	if n := len(hashes); n > 0 {
-		out.Head = &AuditHead{Seq: int64(n - 1), Head: hashes[n-1]}
+		out.Head = &AuditHead{Seq: first + int64(n-1), Head: hashes[n-1]}
 	}
 	return out, nil
 }

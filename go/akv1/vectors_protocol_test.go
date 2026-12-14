@@ -345,7 +345,9 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 		c.done()
 		n.add(1)
 	}
-	run := func(c *rec) (AuditChain, error) {
+	var runFrom func(c *rec, base *AuditBase) (AuditChain, error)
+	run := func(c *rec) (AuditChain, error) { return runFrom(c, nil) }
+	runFrom = func(c *rec, base *AuditBase) (AuditChain, error) {
 		held := map[int64]bool{}
 		for _, e := range c.list("vault_key_epochs") {
 			held[e.(int64)] = true
@@ -357,8 +359,13 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 			k, ok := vaultKeys[e]
 			return k, ok
 		}
-		return VerifyAuditChain(c.list("entries"), lookup, vaultID, c.i64("key_epoch"), c.i64("min_key_epoch"), auditHead(t, c, "witnessed"))
+		return VerifyAuditChainFrom(c.list("entries"), lookup, vaultID, c.i64("key_epoch"), c.i64("min_key_epoch"), auditHead(t, c, "witnessed"), base)
 	}
+	checkAuditChainCases(t, f, n, run)
+	checkAuditPrune(t, f.obj("prune"), n, runFrom)
+}
+
+func checkAuditChainCases(t *testing.T, f *rec, n *counter, run func(c *rec) (AuditChain, error)) {
 	for _, c := range f.recs("cases") {
 		chain := mustOK(run(c))(t, c.path)
 		events := make([]any, len(chain.Events))
@@ -402,6 +409,36 @@ func checkAudit(t *testing.T, f *rec, n *counter) {
 		c.done()
 		n.add(1)
 	}
+}
+
+// checkAuditPrune checks owner prune documents and verification from a pruned
+// stream base (spec §7 "Pruning").
+func checkAuditPrune(t *testing.T, p *rec, n *counter, runFrom func(c *rec, base *AuditBase) (AuditChain, error)) {
+	p.str("description")
+	state := mustOK(VerifyMembershipChain(p.list("membership_events"), VerifyChainOptions{}))(t, p.path)
+	for _, c := range p.recs("valid_bases") {
+		got := mustOK(VerifyAuditBase(c.raw("base"), state))(t, c.path)
+		eqJSON(t, c.path+" verified", got.JSONValue(), c.raw("verified"))
+		prune := mustOK(ParseAuditPrune(c.obj("base").raw("prune")))(t, c.path+" prune")
+		eqJSON(t, c.path+" prune round trip", prune.JSONValue(), c.obj("base").raw("prune"))
+		c.done()
+		n.add(1)
+	}
+	for _, c := range p.recs("invalid_bases") {
+		_, err := VerifyAuditBase(c.raw("base"), state)
+		expectCode(t, c, err)
+		c.done()
+		n.add(1)
+	}
+	fromBase := func(c *rec) (AuditChain, error) {
+		base, err := VerifyAuditBase(c.raw("base"), state)
+		if err != nil {
+			return AuditChain{}, err
+		}
+		return runFrom(c, &base)
+	}
+	checkAuditChainCases(t, p, n, fromBase)
+	p.done()
 }
 
 // effectiveGrantRaw mirrors the TS effectiveGrant(local, policy, sensitivity)

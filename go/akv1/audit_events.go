@@ -20,8 +20,10 @@ const (
 
 type auditFieldCheck func(v any, what string) (any, error)
 
-func auditRevision(v any, what string) (any, error) { return asInt(v, what, 1, MaxSafeInteger) }
-func auditID(v any, what string) (any, error)       { return asID(v, what) }
+func auditRevision(v any, what string) (any, error)  { return asInt(v, what, 1, MaxSafeInteger) }
+func auditID(v any, what string) (any, error)        { return asID(v, what) }
+func auditPrunedSeq(v any, what string) (any, error) { return asInt(v, what, 1, MaxSafeInteger) }
+func auditHash(v any, what string) (any, error)      { return asB64(v, what, 32) }
 func auditClientID(v any, what string) (any, error) {
 	return asPrintableASCII(v, what, 1, MaxAuditClientID)
 }
@@ -87,6 +89,7 @@ var auditEventSchemas = map[string]auditTypeSchema{
 	"profile_provenance_invalid": {required: auditItemFields(map[string]auditFieldCheck{"field": auditEnum(ProfileKeys)})},
 	"sealed_applied":             {required: map[string]auditFieldCheck{"sealed_id": auditID, "client_id": auditClientID}, optional: map[string]auditFieldCheck{"item_id": auditID}},
 	"sealed_refused":             {required: map[string]auditFieldCheck{"sealed_id": auditID, "client_id": auditClientID}},
+	"audit_pruned":               {required: map[string]auditFieldCheck{"seq": auditPrunedSeq, "head": auditHash}},
 	"mcp_call":                   {required: map[string]auditFieldCheck{"client_id": auditClientID, "tool": auditEnum(RelayTools), "outcome": auditEnum(AuditMCPOutcomes)}},
 }
 

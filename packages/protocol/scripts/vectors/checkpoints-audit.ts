@@ -2,6 +2,7 @@
 import {
   appendAuditEntry,
   auditAad,
+  auditEntryHash,
   auditAttestationFlags,
   checkRollback,
   cjsonBytes,
@@ -12,7 +13,9 @@ import {
   parseAuditEventEnvelope,
   sealEnvelope,
   signAuditCheckpoint,
+  signAuditPrune,
   signCheckpoint,
+  verifyAuditBase,
   verifyAuditChain,
   verifyAuditCheckpoint,
   verifyCheckpoint,
@@ -21,9 +24,12 @@ import {
   type CheckpointView,
   type Envelope,
   type JsonObject,
+  type VerifiedAuditBase,
 } from '../../src/index.js';
 import { MEMBERSHIPS } from './records.js';
-import { alicePhone, b64, BASE_TS, bobLaptop, flipByte, id, key32, negative, nonce, seed, stranger, VAULT_PERSONAL, VAULT_SHARED } from './fixtures.js';
+import { aliceLaptop, alicePhone, b64, BASE_TS, bobCi, bobLaptop, buildChain, by, carolPhone, flipByte, id, key32, negative, nonce, seed, stranger, VAULT_PERSONAL, VAULT_SHARED } from './fixtures.js';
+import { fenceAt } from './change-log.js';
+import { SHARED } from './membership.js';
 
 export function checkpointVectors(): Record<string, unknown> {
   const events = MEMBERSHIPS['epoch3']!;
@@ -123,13 +129,14 @@ export function auditVectors(): Record<string, unknown> {
   type Opts = { epochs: number[]; keyEpoch: number; minKeyEpoch: number; witnessed: AuditHead | null };
   const FULL: Opts = { epochs: [1, 2], keyEpoch: 2, minKeyEpoch: 1, witnessed };
   const JOINED_AT_2: Opts = { ...FULL, epochs: [2], minKeyEpoch: 2 };
-  const run = (entries: Envelope[], o: Opts) =>
+  const run = (entries: Envelope[], o: Opts & { base?: VerifiedAuditBase }) =>
     verifyAuditChain(entries, {
       vaultKeys: (k) => (o.epochs.includes(k) ? vaultKeys[k] : undefined),
       vaultId: VAULT_SHARED,
       keyEpoch: o.keyEpoch,
       minKeyEpoch: o.minKeyEpoch,
       ...(o.witnessed ? { witnessed: o.witnessed } : {}),
+      ...(o.base ? { base: o.base } : {}),
     });
   const fields = (entries: Envelope[], o: Opts) => ({ entries, vault_key_epochs: o.epochs, key_epoch: o.keyEpoch, min_key_epoch: o.minKeyEpoch, witnessed: o.witnessed });
   const caseOf = (name: string, entries: Envelope[], o: Opts) => {
@@ -168,6 +175,7 @@ export function auditVectors(): Record<string, unknown> {
     sealed_applied: ev('sealed_applied', { ...sealedFields, item_id: id('item/A') }),
     sealed_refused: ev('sealed_refused', sealedFields),
     mcp_call: ev('mcp_call', { client_id: 'mcp-client/ci runner', tool: 'run', outcome: 'ok' }),
+    audit_pruned: ev('audit_pruned', { seq: 2, head: b64(seed('audit/pruned-head')) }),
   };
   const everyType = [...Object.values(typed), ev('rotation_started', { item_id: id('item/B') })].map((e, i) => ({ ...e, ts: BASE_TS + i * 1000 }));
   const everyTypeChain = chain(everyType, 'every-type', everyType.map(() => 2));
@@ -188,7 +196,7 @@ export function auditVectors(): Record<string, unknown> {
   return {
     version: 1,
     description:
-      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; secret_read is the one read event type (AUDIT_READ_EVENT_TYPES). attestation (spec §7, §7.1): auditAttestationFlags(parseAuditEvent(event), attested_device_id, attested_kind) MUST return flags exactly: [] when attested_device_id is null (only null: any string, the empty string included, is an attestation compared as given); device_id_mismatch when event.device_id differs from attested_device_id; machine_non_read_event when attested_kind is not "human" (null included) and the type is not a read event type; flags in that order. Every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request).',
+      'Encrypted audit chain (spec §7). Entry i is an xc20p envelope with kid "e<k>" of cjson(event) under AuditKey[k] = HKDF-SHA256(ikm=VK[k], salt=b64decode(vault_id), info=utf8("akv1/audit-key\\n") || cjson({key_epoch:k}), L=32), aad {ctx:"akv1/audit",vault_id,seq:i,prev,key_epoch:k}, prev = b64 sha256(cjson(entry i-1)) or "" for i=0. vault_keys: VK by epoch; each case lists the epochs the verifier holds (vault_key_epochs), the current membership key_epoch and min_key_epoch. The verifier MUST hold the key of key_epoch, and of every entry epoch >= min_key_epoch (else bad_request); min_key_epoch must lie in 1..key_epoch. Key epochs never decrease along the chain nor exceed key_epoch; an entry at an older epoch the verifier holds no key for is opaque ({seq,key_epoch,opaque:true}) but still hash-chained; a decrypted entry is {seq,key_epoch,opaque:false,event}. checkpoint {v,vault_id,seq,head,author,ts,sig} is signed with akv1/audit-checkpoint by a device of membership_events. cases MUST return `events` and `head`. event_envelopes (spec §7.1): the plaintext of an audit entry is {"v":1,"type","device_id","ts",...}; parseAuditEventEnvelope MUST return {type,device_id,ts} for each valid case and read no other field (an event of a type the reader does not know, such as rotation_started, is accepted on its envelope alone) and MUST fail invalid cases with expect_error. events (spec §7.1): parseAuditEvent MUST return parsed = {type,device_id,ts,known,fields} for each valid case, where a defined type is parsed strictly (fields holds every field of the type besides the envelope) and an unknown type is read on its envelope alone (known false, fields {}, no other field read), and MUST fail invalid cases with expect_error; secret_read is the one read event type (AUDIT_READ_EVENT_TYPES). attestation (spec §7, §7.1): auditAttestationFlags(parseAuditEvent(event), attested_device_id, attested_kind) MUST return flags exactly: [] when attested_device_id is null (only null: any string, the empty string included, is an attestation compared as given); device_id_mismatch when event.device_id differs from attested_device_id; machine_non_read_event when attested_kind is not "human" (null included) and the type is not a read event type; flags in that order. Every decrypted event of every chain case, including every_event_type (one event of each defined type and one unknown type), MUST parse. invalid MUST fail with expect_error (reorder/drop/substitution or a non-derived key -> decrypt_failed, truncation or rewritten tail vs witnessed checkpoint -> rollback, nonce reuse, non-epoch kid, decreasing or future epoch -> bad_request). prune: owner prune documents and verification from a pruned stream base (see prune.description).',
     vault_keys: { '1': b64(vaultKeys[1]!), '2': b64(vaultKeys[2]!) },
     audit_keys: { '1': b64(deriveAuditKey(vaultKeys[1]!, VAULT_SHARED, 1)), '2': b64(deriveAuditKey(vaultKeys[2]!, VAULT_SHARED, 2)) },
     vault_id: VAULT_SHARED,
@@ -309,6 +317,10 @@ export function auditVectors(): Record<string, unknown> {
         badEvent('mcp_call_missing_outcome', 'bad_request', without(typed['mcp_call']!, 'outcome')),
         badEvent('sealed_id_on_mcp_call', 'bad_request', { ...typed['mcp_call']!, sealed_id: id('sealed/1') }),
         badEvent('tool_on_sealed_applied', 'bad_request', { ...typed['sealed_applied']!, tool: 'run' }),
+        badEvent('audit_pruned_seq_zero', 'bad_request', { ...typed['audit_pruned']!, seq: 0 }),
+        badEvent('audit_pruned_missing_head', 'bad_request', without(typed['audit_pruned']!, 'head')),
+        badEvent('audit_pruned_head_wrong_length', 'bad_request', { ...typed['audit_pruned']!, head: b64(seed('x')).slice(0, 20) }),
+        badEvent('audit_pruned_with_item', 'bad_request', { ...typed['audit_pruned']!, item_id: id('item/A') }),
       ],
     },
     attestation: [
@@ -325,9 +337,102 @@ export function auditVectors(): Record<string, unknown> {
       attest('unattested_entry', { ...typed['item_put']!, device_id: machineId }, null, null),
       attest('empty_attested_device_id', machineRead, '', null),
     ],
+    prune: pruneVectors(e, FULL, run, fields, chain, events),
     invalid_checkpoints: [
       negative('bad_signature', 'invalid_signature', { checkpoint: { ...cp, sig: flipByte(cp.sig, 2) } }, () => verifyAuditCheckpoint({ ...cp, sig: flipByte(cp.sig, 2) }, state)),
       negative('tampered_seq', 'invalid_signature', { checkpoint: { ...cp, seq: 2 } }, () => verifyAuditCheckpoint({ ...cp, seq: 2 }, state)),
+    ],
+  };
+}
+
+type ChainOpts = { epochs: number[]; keyEpoch: number; minKeyEpoch: number; witnessed: AuditHead | null };
+
+/**
+ * Owner prune and pruned stream base (spec §7, "Pruning"). The membership state is
+ * `rekey_pending` plus the removal of bob-laptop: alice-phone is a current owner,
+ * alice-laptop an owner and bob-laptop an editor removed at key epoch 1, carol-phone
+ * a current editor and bob-ci a machine device.
+ */
+function pruneVectors(
+  e: Envelope[],
+  FULL: ChainOpts,
+  run: (entries: Envelope[], o: ChainOpts & { base?: VerifiedAuditBase }) => unknown,
+  fields: (entries: Envelope[], o: ChainOpts) => Record<string, unknown>,
+  chain: (evs: JsonObject[], label: string) => { entries: Envelope[] },
+  events: JsonObject[],
+): Record<string, unknown> {
+  const membership = buildChain(VAULT_SHARED, [
+    ...SHARED.slice(0, 6),
+    { type: 'device_remove', ...by(alicePhone), body: { device_id: bobLaptop.record.device_id, reason: 'lost', ...fenceAt('shared', 4) } },
+  ]);
+  const state = verifyMembershipChain(membership);
+  const hashes = e.map((x) => auditEntryHash(x));
+  type Dev = { record: { device_id: string }; signSecret: Uint8Array };
+  const cpAt = (d: Dev, seq: number, extra: { vault_id?: string } = {}) =>
+    signAuditCheckpoint({ vault_id: extra.vault_id ?? VAULT_SHARED, seq, head: hashes[seq]!, author: d.record.device_id, ts: BASE_TS + 20_000 }, d.signSecret);
+  const pruneAt = (d: Dev, seq: number, over: Partial<{ head: string; prev: string; vault_id: string }> = {}) =>
+    signAuditPrune(
+      { vault_id: over.vault_id ?? VAULT_SHARED, seq, head: over.head ?? hashes[seq]!, prev: over.prev ?? hashes[seq - 1]!, author: d.record.device_id, ts: BASE_TS + 30_000 },
+      d.signSecret,
+    );
+  const baseOf = (d: Dev, seq: number) => ({ checkpoint: cpAt(d, seq), prune: pruneAt(d, seq) });
+  const ownerBase = baseOf(alicePhone, 2);
+  const removedOwnerBase = baseOf(aliceLaptop, 1);
+  const okBase = (name: string, base: unknown) => ({ name, base, verified: verifyAuditBase(base, state) });
+  const badBase = (name: string, code: string, base: unknown) => negative(name, code, { base }, () => verifyAuditBase(base, state));
+  const ownerCp = ownerBase.checkpoint;
+  const ownerPrune = ownerBase.prune;
+  const withBase = (base: unknown, entries: Envelope[], o: ChainOpts) => run(entries, { ...o, base: verifyAuditBase(base, state) });
+  const caseOf = (name: string, base: unknown, entries: Envelope[], o: ChainOpts) => {
+    const out = withBase(base, entries, o) as Record<string, unknown>;
+    return { name, base, ...fields(entries, o), events: out['events'], head: out['head'] };
+  };
+  const bad = (name: string, code: string, base: unknown, entries: Envelope[], o: Partial<ChainOpts> = {}) => {
+    const opts = { ...FULL, ...o };
+    return negative(name, code, { base, ...fields(entries, opts) }, () => withBase(base, entries, opts));
+  };
+  const forged = chain([events[0]!, events[1]!, { ...events[2]!, type: 'rotation_paused' }, events[3]!], 'main').entries;
+  const wrongPrevBase = { checkpoint: ownerCp, prune: pruneAt(alicePhone, 2, { prev: hashes[0]! }) };
+  const laptopAt2 = baseOf(aliceLaptop, 2);
+  const tail = e.slice(2);
+  return {
+    description:
+      'Owner prune (spec §7, "Pruning"). A prune {v:1,vault_id,seq,head,prev,author,ts,sig} is signed with akv1/audit-prune; seq >= 1, head = hash of entry seq, prev = hash of entry seq-1. A stream base is {checkpoint, prune}: verifyAuditBase(base, state of membership_events) MUST return verified = {seq,head,prev,author,max_key_epoch} for valid_bases and fail invalid_bases with expect_error. Both documents are for the vault, signed by the same device and name the same seq and head; the author is a current human owner device (max_key_epoch null) or a removed device whose latest removal records a human owner (max_key_epoch = its key epoch at removal); anything else is forbidden (a removed editor included). verifyAuditBase reads only the current membership state, so editor_prunes (a current editor device) also stands for a base whose author was an owner when it pruned and has since been demoted: readers refuse it. cases and invalid: verifyAuditChain(entries, {..., base: verifyAuditBase(base, state)}) with the fields of audit.json cases; entries[0] is entry base.seq, its AAD prev is base.prev and its hash MUST equal base.head (rollback otherwise, an empty chain included); its key epoch MUST NOT exceed max_key_epoch (forbidden); a witnessed checkpoint below base.seq is not compared, one at or above it is. Event seqs and the returned head seq are absolute.',
+    membership_events: membership,
+    valid_bases: [okBase('current_owner', ownerBase), okBase('removed_owner', removedOwnerBase)],
+    invalid_bases: [
+      badBase('editor_prunes', 'forbidden', baseOf(carolPhone, 2)),
+      badBase('removed_editor_prunes', 'forbidden', baseOf(bobLaptop, 1)),
+      badBase('machine_prunes', 'forbidden', baseOf(bobCi, 2)),
+      badBase('stranger_prunes', 'forbidden', baseOf(stranger, 2)),
+      badBase('prune_on_another_devices_checkpoint', 'forbidden', { checkpoint: cpAt(carolPhone, 2), prune: ownerPrune }),
+      badBase('prune_matches_no_checkpoint_seq', 'bad_request', { checkpoint: cpAt(alicePhone, 3), prune: ownerPrune }),
+      badBase('prune_matches_no_checkpoint_head', 'bad_request', { checkpoint: ownerCp, prune: pruneAt(alicePhone, 2, { head: hashes[3]! }) }),
+      badBase('prune_bad_signature', 'invalid_signature', { checkpoint: ownerCp, prune: { ...ownerPrune, sig: flipByte(ownerPrune.sig, 4) } }),
+      badBase('prune_tampered_prev', 'invalid_signature', { checkpoint: ownerCp, prune: { ...ownerPrune, prev: hashes[0]! } }),
+      badBase('checkpoint_bad_signature', 'invalid_signature', { checkpoint: { ...ownerCp, sig: flipByte(ownerCp.sig, 4) }, prune: ownerPrune }),
+      badBase('checkpoint_signed_as_prune', 'invalid_signature', { checkpoint: ownerCp, prune: { ...ownerPrune, ts: ownerCp.ts, sig: ownerCp.sig } }),
+      badBase('prune_seq_zero', 'bad_request', { checkpoint: cpAt(alicePhone, 0), prune: { ...ownerPrune, seq: 0, head: hashes[0]! } }),
+      badBase('other_vault', 'bad_request', { checkpoint: ownerCp, prune: pruneAt(alicePhone, 2, { vault_id: VAULT_PERSONAL }) }),
+      badBase('unsupported_version', 'unsupported_version', { checkpoint: ownerCp, prune: { ...ownerPrune, v: 2 } }),
+      badBase('extra_key', 'bad_request', { ...ownerBase, prev: hashes[1]! }),
+      badBase('missing_prune', 'bad_request', { checkpoint: ownerCp }),
+    ],
+    cases: [
+      caseOf('pruned_base_verifies', ownerBase, tail, { ...FULL, witnessed: null }),
+      caseOf('witnessed_below_base_is_covered', ownerBase, tail, { ...FULL, witnessed: { seq: 1, head: hashes[1]! } }),
+      caseOf('witnessed_at_or_above_base_compared', ownerBase, tail, { ...FULL, witnessed: { seq: 3, head: hashes[3]! } }),
+      caseOf('removed_owner_base_within_its_epoch', removedOwnerBase, e.slice(1), { ...FULL, witnessed: null }),
+      caseOf('pruned_base_older_epoch_opaque', removedOwnerBase, e.slice(1), { ...FULL, epochs: [2], minKeyEpoch: 2, witnessed: null }),
+    ],
+    invalid: [
+      bad('entries_do_not_start_at_base', 'rollback', ownerBase, e.slice(1), { witnessed: null }),
+      bad('base_entry_substituted', 'rollback', ownerBase, forged.slice(2), { witnessed: null }),
+      bad('empty_chain_with_base', 'rollback', ownerBase, [], { witnessed: null }),
+      bad('base_prev_wrong', 'decrypt_failed', wrongPrevBase, tail, { witnessed: null }),
+      bad('removed_owner_base_past_its_epoch', 'forbidden', laptopAt2, tail, { witnessed: null }),
+      bad('witnessed_above_base_forked', 'rollback', ownerBase, tail, { witnessed: { seq: 3, head: hashes[2]! } }),
+      bad('witnessed_above_base_truncated', 'rollback', ownerBase, tail.slice(0, 1), { witnessed: { seq: 3, head: hashes[3]! } }),
     ],
   };
 }

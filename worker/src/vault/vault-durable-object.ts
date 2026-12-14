@@ -20,7 +20,7 @@ import { refuseLegacyRoleSet, type Env } from '../env.js';
 import { hasRecoveryRights } from '../auth/jwt-verify.js';
 import { ApiError, errorResult, okResult, toApiError, type ApiResult } from '../http/errors.js';
 import { releaseGenesisSlot, reserveGenesisSlot } from './account-vault-cap.js';
-import { appendAudit, readAudit } from './audit-store.js';
+import { appendAudit, pruneAudit, readAudit } from './audit-store.js';
 import { backfillLogHeads, forgetLogHead } from './change-log-heads.js';
 import { getChanges } from './changes-feed.js';
 import { listCheckpoints, postCheckpoint } from './checkpoint-store.js';
@@ -521,6 +521,8 @@ export class VaultDurableObject extends DurableObject<Env> {
         return postCheckpoint(this.sql, this.membership, auth.state, req.claims.did, body);
       case 'audit.post':
         return appendAudit(this.sql, auth.state, req.claims.did, body);
+      case 'audit.prune':
+        return pruneAudit(this.sql, auth.state, req.claims.did, body);
       case 'recovery.put':
         return putRecovery(this.sql, auth.state, req.vaultId, body, !hasRecoveryRights(req.claims.kind));
       default:

@@ -1,7 +1,7 @@
 /** Reproduce membership, records, checkpoints, audit, policy and proof vectors. */
 import { describe, expect, it } from 'vitest';
 import {
-  AUDIT_EVENT_TYPES, AUDIT_READ_EVENT_TYPES, auditAttestationFlags, applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
+  AUDIT_EVENT_TYPES, AUDIT_READ_EVENT_TYPES, parseAuditPrune, verifyAuditBase, auditAttestationFlags, applyRecord, authorizeRecordWrite, b64decode, buildProof, checkRollback, computeStateDigest, deriveAuditKey, deviceIdFromSignPub, effectiveGrant,
   openItem, sasCode, sasDigest, sasTranscript, signKeyPairFromSeed, b64encode, utf8Decode, validateWrapRecipients, verifyAuditChain,
   parseAuditEvent, parseAuditEventEnvelope, verifyAuditCheckpoint, verifyCheckpoint, verifyMembershipChain, verifyProof, verifyRecord, wrapsDigest,
   type ItemState, type VerifyChainOptions,
@@ -152,6 +152,26 @@ describe('audit.json', () => {
   });
   it.each(named(v.attestation))('attestation %s', (_n, c: Vec) => {
     expect(auditAttestationFlags(parseAuditEvent(c.event), c.attested_device_id, c.attested_kind)).toEqual(c.flags);
+  });
+  describe('prune', () => {
+    const p = v.prune;
+    const state = verifyMembershipChain(p.membership_events);
+    it.each(named(p.valid_bases))('base accepts %s', (_n, c: Vec) => {
+      expect(verifyAuditBase(c.base, state)).toEqual(c.verified);
+    });
+    it.each(named(p.invalid_bases))('base rejects %s', (_n, c: Vec) => {
+      expectCode(() => verifyAuditBase(c.base, state), c.expect_error);
+    });
+    const fromBase = (c: Vec) => verifyAuditChain(c.entries, { ...opts(c), base: verifyAuditBase(c.base, state) });
+    it.each(named(p.cases))('%s', (_n, c: Vec) => {
+      expect(fromBase(c)).toEqual({ events: c.events, head: c.head });
+    });
+    it.each(named(p.invalid))('rejects %s', (_n, c: Vec) => {
+      expectCode(() => fromBase(c), c.expect_error);
+    });
+    it('every valid prune document round-trips its parser', () => {
+      for (const c of p.valid_bases as Vec[]) expect(parseAuditPrune(c.base.prune)).toEqual(c.base.prune);
+    });
   });
 });
 
