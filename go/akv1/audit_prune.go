@@ -99,7 +99,10 @@ func parseAuditPruneAs(v any, what string) (AuditPrune, error) {
 // pruneAuthority returns the signing key of a prune author and the highest key
 // epoch its base may sit at (0: no bound). A current human owner device has no
 // bound; a removed device counts only if its latest removal records a human owner,
-// and only up to the key epoch it held when removed. Anything else is forbidden.
+// and only up to the key epoch it held when removed, so it can never hide history
+// written after the rekey that follows its removal (entries appended between the
+// removal and that rekey are at its epoch and stay within reach). Anything else is
+// forbidden.
 func pruneAuthority(state MembershipState, author string) (string, int64, error) {
 	if d, ok := state.FindDevice(author); ok {
 		if d.Role != "owner" || d.Kind != "human" {

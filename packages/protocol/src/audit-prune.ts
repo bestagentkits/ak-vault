@@ -59,7 +59,9 @@ export function parseAuditPrune(value: unknown, what = 'audit prune'): AuditPrun
  * (null: no bound). A current human `owner` device has no bound. A removed device
  * counts only if its latest removal records it as a human `owner`, and only for a
  * base at or below the key epoch it held when removed, so a removed device's key can
- * never hide history written after its removal. Anything else is `forbidden`.
+ * never hide history written after the rekey that follows its removal. Entries
+ * appended between the removal and that rekey are at its epoch and stay within
+ * reach. Anything else is `forbidden`.
  */
 function pruneAuthority(state: MembershipState, author: string): { sign_pub: string; max_key_epoch: number | null } {
   const current = state.devices.find((d) => d.device_id === author);

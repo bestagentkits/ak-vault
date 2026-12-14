@@ -291,9 +291,12 @@ These are accepted and must be stated wherever the guarantees are described:
   cloud stream holds only the entries from the base on; history below it survives
   only in each device's local audit. A reader whose witnessed audit checkpoint lies
   below the base relies on the pruning owner's signed checkpoint for that span. A
-  removed owner device's key, with a colluding server, can still present a base below
-  the key epoch it held at removal, hiding history from before its removal but never
-  after it. Demoting the account that authored the current base makes readers
+  removed owner device's key, with a colluding server, can still present a base at or
+  below the key epoch it held at removal. It never hides history written after the
+  rekey that follows its removal, but entries appended between its removal and that
+  rekey are still at its epoch (the Worker accepts appends while the rekey is
+  pending), and it can hide them. The rekeying device closes the window by rekeying
+  and appending a later-epoch entry right away (spec §7). Demoting the account that authored the current base makes readers
   refuse the stream until another owner device prunes again. Readers released before
   the prune existed refuse a pruned stream.
 - **Audit attestation is server-asserted.** The appending `device_id` the Worker

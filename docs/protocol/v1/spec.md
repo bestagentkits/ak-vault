@@ -1640,7 +1640,10 @@ author's key with their contexts (`akv1/audit-checkpoint`, `akv1/audit-prune`); 
 author MUST be a current human `owner` device, or a removed device whose latest
 removal in the membership state (§4) records a human `owner`, in which case the entry
 at `seq` MUST be at a key epoch no higher than the one that removal records, so a
-removed owner's key can never hide history written after its removal. Anything else
+removed owner's key can never hide history written at a later key epoch, that is,
+after the rekey that follows its removal. Entries appended between its removal and
+that rekey are still at the epoch it held, and a removed owner's key with a colluding
+server can hide them. Anything else
 is refused: a non-owner author, or a prune whose checkpoint has another author, is
 `forbidden`; a prune that matches no signed checkpoint is `bad_request`. The reader
 then verifies the chain from the base (`verifyAuditChain` option `base`): the first
