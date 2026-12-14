@@ -1,5 +1,5 @@
 /**
- * The invitee identity (spec §9 item 4, §9.9, ADR 0003 D4): a device outside the vault posts a
+ * The invitee identity (spec §9 item 4, §9.10, ADR 0003 D4): a device outside the vault posts a
  * join or a reveal, or reads the offer or `invite_accept` bound to its own commit. Admitted only
  * for an `email_otp` session presenting its key in `AKV-Device-Key` (token `did` =
  * kid(key), proof verified under it), a device that is neither a current nor a removed device of

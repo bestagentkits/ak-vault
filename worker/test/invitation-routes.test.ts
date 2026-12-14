@@ -1,5 +1,5 @@
 /**
- * Member invitations, owner side and the whole flow (spec §3.15, §9.9, ADR 0003 D4 to D9):
+ * Member invitations, owner side and the whole flow (spec §3.15, §9.10, ADR 0003 D4 to D9):
  * the flag, /v1/meta limits, create, list and cancel, offer and `invite_accept` by the inviting
  * device only, the browser read-only list, a second join that does not void an open
  * invitation, the accepted state once the `member_add` lands, and expiry and purge.

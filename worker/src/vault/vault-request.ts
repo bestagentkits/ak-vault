@@ -46,7 +46,7 @@ export const VAULT_OPS = [
   'lease.get',
   'lease.grant',
   'lease.revoke',
-  // Member invitations (spec §9.9, §3.15), routed only where invitations are enabled. The
+  // Member invitations (spec §9.10, §3.15), routed only where invitations are enabled. The
   // owner ops run the member pipeline; the outsider ops are called by an invitee's device.
   'invite.create',
   'invite.list',
@@ -70,7 +70,7 @@ export function isLeaseIdentityOp(op: VaultOp): op is LeaseIdentityOp {
 }
 
 /**
- * Ops called by an invitee's device, outside membership (spec §9 item 4, §9.9). The
+ * Ops called by an invitee's device, outside membership (spec §9 item 4, §9.10). The
  * `invite_accept` read also admits the joining device once its `member_add` has landed.
  */
 export const INVITE_IDENTITY_OPS = ['invite.join', 'invite.reveal', 'invite.offer_get', 'invite.accept_get'] as const;

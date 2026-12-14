@@ -172,7 +172,7 @@ export const REMOTE_ACCESS_LIMITS = {
 } as const;
 
 /**
- * Member invitation limits (spec §3.15, §9.9, ADR 0003 D4). `GET /v1/meta` publishes them
+ * Member invitation limits (spec §3.15, §9.10, ADR 0003 D4). `GET /v1/meta` publishes them
  * beside `LIMITS` only where invitations are enabled. They protect the Worker's availability
  * only: the security bound on offers (`a`) and wrong SAS entries is kept by the inviter device.
  */

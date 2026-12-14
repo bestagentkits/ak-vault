@@ -1297,7 +1297,7 @@ cancellation or another join never ends an invitation. A document that fails
 verification is shown as unverifiable, never as an invitation. `void` and the join expiry
 are Worker availability state. Create, offer, approve and cancel need an owner human
 device; editors and readers see nothing of it. The routes, the Worker limits and the
-outsider reads are in §9.9.
+outsider reads are in §9.10.
 
 Vectors (`invite.json`): byte-exact signing of the invitation, offer, `invite_accept`
 and both cancellations; the code round trip, whitespace and origin checks; the commit and
@@ -2119,7 +2119,7 @@ devices that honor it, not what a vault member can decrypt (§3).
    and a join only when its `secret` hashes to the invitation's `secret_hash`. Unknown
    vault, unknown invitation, wrong secret, expired and void invitations answer the same
    `403 forbidden`. Other joins, the invitation list and the membership log stay
-   unreadable to such a device; its routes and limits are in §9.9 (the joining device
+   unreadable to such a device; its routes and limits are in §9.10 (the joining device
    may still read its own `invite_accept` once its `member_add` has landed). A device of an `api_key_device`
    session (an AgentKit API key exchanged for a revocable device session) may create a
    new vault with genesis and, once enrolled, acts as a member under its role; it joins an
@@ -2505,11 +2505,15 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   kill switch an HTTP `503 sync_disabled`, with the §10 error body. Messages never
   echo arguments.
 
-### 9.9 Invitation routes
+### 9.10 Invitation routes
 
 Served only where the deployment sets `VAULT_INVITATIONS_ENABLED` to exactly `true` (every
 route below answers `404` otherwise), independent of remote access; while the kill switch is
-off they answer `503 sync_disabled` like every other `/v1` path. Bodies are JSON objects;
+off they answer `503 sync_disabled` like every other `/v1` path. The flag is also independent
+of the issuer mode: a standalone issuer deployment (§9.9) serves these routes the same way
+when it sets the flag. A standalone issuer mints only `owner_key` and `machine` sessions,
+though, and serves one account, so no device there passes the invitee identity below (it
+needs an `email_otp` session) and an invitation cannot be completed in that mode. Bodies are JSON objects;
 unknown keys are `bad_request`. `{iid}` is an `invite_id`, `{commit}` a join `commit` (b64 of
 32 bytes). The owner routes run the shared pipeline (items 1 to 4) and need a human `owner`
 device; editors, readers and `machine` devices are `403 forbidden`. The invitee routes take
@@ -2615,7 +2619,7 @@ do not know. The removal and role fences (§5) return `bad_request` with `reason
 `log_head_mismatch` (the signed `log_head` is not the stored head at the fence); other
 `bad_request` refusals carry no `reason`.
 Limits are published by `GET /v1/meta` and owned by `worker/src/limits.ts`; the
-member invitation limits (§9.9) appear there only where invitations are enabled.
+member invitation limits (§9.10) appear there only where invitations are enabled.
 Request budgets are fixed windows of `rate_window_seconds`: per device, per vault,
 `rate_requests_per_window` for requests that pass authorization and as many again for
 requests the vault refuses at authorization; and per account, per vault,
@@ -3023,7 +3027,7 @@ under an earlier revision does not verify and is reset rather than migrated.
   public keys inline instead of fetching them from a URL (ADR 0008, self-hosting); the
   redirect, backoff and TTL rules apply to the URL source. No wire body or vector
   changes.
-- **2026-12 (issue #128):** the member invitation routes, additive: §9.9 defines the
+- **2026-12 (issue #128):** the member invitation routes, additive: §9.10 defines the
   owner routes, the invitee identity and its four routes, and the invitation limits,
   behind `VAULT_INVITATIONS_ENABLED`; §9 item 4 lets the joining device read its own
   `invite_accept` after its `member_add`. No existing wire body, route or vector changes.

@@ -1,5 +1,5 @@
 /**
- * The invitee identity (spec §9 item 4, §9.9, ADR 0003 D4): an `email_otp` session of an
+ * The invitee identity (spec §9 item 4, §9.10, ADR 0003 D4): an `email_otp` session of an
  * account outside the vault, with its device key presented and proven. Every refusal of D4 is
  * tested here, the uniform `403 forbidden` for unknown vault, unknown invitation, wrong secret,
  * expired, void, cancelled and accepted invitations, an expired join and another caller's join, the same lookups on the

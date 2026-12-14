@@ -3,7 +3,7 @@
  * used in operational logs. IDs in the path must be canonical b64 of 16 bytes.
  * The remote-access routes (spec §9.6) match only when remote access is enabled;
  * otherwise they are unknown paths (404). The sandbox lease routes also need the lease
- * flag (`opts.leases`). The member invitation routes (spec §9.9) need only the invitation
+ * flag (`opts.leases`). The member invitation routes (spec §9.10) need only the invitation
  * flag (`opts.invitations`).
  */
 import { b64decodeLength } from '@ak-vault/protocol';
@@ -58,7 +58,7 @@ function commitId(value: string): string {
   return value;
 }
 
-/** `…/invitations` routes (spec §9.9). */
+/** `…/invitations` routes (spec §9.10). */
 function matchInvitationRoute(method: string, parts: string[], vid: string): MatchedRoute | null {
   const t = '/v1/vaults/:vid/invitations';
   if (parts.length === 5) {

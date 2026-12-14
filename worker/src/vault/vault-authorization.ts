@@ -97,7 +97,7 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
   'lease.get': { scope: READ, role: 'writer' },
   'lease.grant': { scope: WRITE, role: 'writer' },
   'lease.revoke': { scope: WRITE, role: 'writer' },
-  // Member invitations (spec §9.9, ADR 0003 D9): human owner devices only; editors and readers
+  // Member invitations (spec §9.10, ADR 0003 D9): human owner devices only; editors and readers
   // see nothing of them. A browser session may list and read (refused on the writes below).
   'invite.create': { scope: WRITE, role: 'human_owner' },
   'invite.list': { scope: READ, role: 'human_owner' },

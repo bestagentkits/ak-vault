@@ -1,5 +1,5 @@
 /**
- * Member invitation test helpers (spec §3.15, §9.9): owner-signed documents built with the
+ * Member invitation test helpers (spec §3.15, §9.10): owner-signed documents built with the
  * protocol library, an invitee device that is never enrolled until its `member_add`, and calls
  * through the real Worker with the invitation flag on. All keys and secrets are synthetic.
  */

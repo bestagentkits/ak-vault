@@ -1,5 +1,5 @@
 /**
- * Member invitations held beside the chain (spec §3.15, §9.9, ADR 0003 D4). The Worker keeps
+ * Member invitations held beside the chain (spec §3.15, §9.10, ADR 0003 D4). The Worker keeps
  * per vault the owner-signed invitations and cancellations, and per invitation the joins:
  * the join commitment with the account, device ID and `sign_pub` it attested, then the
  * owner's offer, the joiner's reveal and the owner's `invite_accept`. All of it is public

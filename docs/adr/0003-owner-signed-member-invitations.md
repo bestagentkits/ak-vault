@@ -375,7 +375,7 @@ decisions and outside the scope of the Accepted status above:
   join's `did`, `sub` and `sign_pub`, for its own commit only, while the invitation is
   `open` or `accepted`; a removed device is refused. The document is public and
   owner-signed and the widening reveals nothing else
-  ([spec §9 item 4 and §9.9](../protocol/v1/spec.md#99-invitation-routes)).
+  ([spec §9 item 4 and §9.10](../protocol/v1/spec.md#910-invitation-routes)).
 
 Until the owner confirms them on the issue each was made in (recorded by an agent on the
 owner's behalf), these amendments stand as implementation choices. If the owner rejects

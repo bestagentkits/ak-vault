@@ -52,7 +52,7 @@ export async function handleApi(request: Request, env: Env, info: RouteInfo): Pr
   const token = bearerToken(request);
   const claims = await verifyToken(token, env);
   // The lease identity and an invitee are not vault members, so their tokens never take the
-  // short-lived exemption: the registry is consulted on every request (spec §9.6, §9.9).
+  // short-lived exemption: the registry is consulted on every request (spec §9.6, §9.10).
   if (isLeaseIdentityOp(route.op) || isInviteIdentityOp(route.op)) await assertDeviceNotRevoked(env, claims);
   else await assertTokenNotRevoked(env, claims);
   const body = await readBodyCapped(request, LIMITS.request_body_max_bytes);
