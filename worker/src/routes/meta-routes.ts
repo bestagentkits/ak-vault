@@ -1,5 +1,5 @@
 /** Public, unauthenticated endpoints: `/healthz` and `/v1/meta`. Both work with the kill switch on. */
-import { remoteAccessEnabled, vaultsPerAccount, type Env } from '../env.js';
+import { remoteAccessEnabled, standaloneIssuer, vaultsPerAccount, type Env } from '../env.js';
 import { okResult, type ApiResult } from '../http/errors.js';
 import { META_PROOF_HEADER } from '../http/renamed-header.js';
 import { LIMITS, PROTOCOL_VERSIONS, REMOTE_ACCESS_LIMITS, WORKER_VERSION } from '../limits.js';
@@ -30,6 +30,8 @@ export function meta(env: Env): ApiResult {
       scopes: ['vault:read', 'vault:write'],
       proof_header: META_PROOF_HEADER,
       idempotency_header: 'Idempotency-Key',
+      // Present only in standalone mode (spec §9.9), so an external-mode answer is unchanged.
+      ...(standaloneIssuer(env) ? { issuer_mode: 'standalone' } : {}),
     },
   });
 }

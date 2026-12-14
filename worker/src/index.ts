@@ -8,6 +8,9 @@
  *   /app, /app/*                      vault dashboard (remote access only)
  *   GET /input                        302 to /app/, the input form (remote access
  *                                     and input requests only)
+ *   /v1/issuer/*, GET /.well-known/jwks.json
+ *                                     standalone issuer (404 unless VAULT_ISSUER_MODE
+ *                                     is "standalone"; spec §9.9)
  *   POST /internal/v1/revocations     HMAC-authenticated ak-web revocation feed
  *   POST /internal/v1/operator        HMAC-authenticated operator restore of one
  *                                     vault (404 unless its secret is set)
@@ -28,6 +31,7 @@ import { RELAY_PATH, handleApi, handleRelayUpgrade, type RouteInfo } from './rou
 import { healthz } from './routes/meta-routes.js';
 import { handleRevocationWebhook } from './routes/revocation-webhook.js';
 import { handleOperatorRequest, OPERATOR_PATH } from './routes/operator-restore.js';
+import { handleIssuerRoute, handleJwks, ISSUER_PATH_PREFIX, JWKS_PATH } from './routes/issuer-routes.js';
 
 export { VaultDurableObject } from './vault/vault-durable-object.js';
 export { RevocationRegistry } from './revocation/revocation-registry.js';
@@ -63,6 +67,8 @@ async function route(request: Request, env: Env, info: RouteInfo): Promise<ApiRe
     return handleOperatorRequest(request, env, info);
   }
   if (pathname.startsWith('/internal/')) throw new ApiError('not_found');
+  if (pathname === JWKS_PATH) return handleJwks(request, env, info);
+  if (pathname.startsWith(ISSUER_PATH_PREFIX)) return handleIssuerRoute(request, env, info);
   return handleApi(request, env, info);
 }
 
@@ -84,7 +90,7 @@ async function routeResponse(request: Request, env: Env, info: RouteInfo, pathna
 }
 
 function isApiPath(pathname: string): boolean {
-  return pathname === '/healthz' || pathname === '/v1' || pathname.startsWith('/v1/') || pathname.startsWith('/internal/');
+  return pathname === '/healthz' || pathname === JWKS_PATH || pathname === '/v1' || pathname.startsWith('/v1/') || pathname.startsWith('/internal/');
 }
 
 function isResponsePath(pathname: string): boolean {

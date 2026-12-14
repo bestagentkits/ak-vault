@@ -17,6 +17,7 @@
 import { DurableObject } from 'cloudflare:workers';
 import { randomId, type MembershipState, type Role, type SealKeyDoc } from '@ak-vault/protocol';
 import { refuseLegacyRoleSet, type Env } from '../env.js';
+import { hasRecoveryRights } from '../auth/jwt-verify.js';
 import { ApiError, errorResult, okResult, toApiError, type ApiResult } from '../http/errors.js';
 import { releaseGenesisSlot, reserveGenesisSlot } from './account-vault-cap.js';
 import { appendAudit, readAudit } from './audit-store.js';
@@ -521,7 +522,7 @@ export class VaultDurableObject extends DurableObject<Env> {
       case 'audit.post':
         return appendAudit(this.sql, auth.state, req.claims.did, body);
       case 'recovery.put':
-        return putRecovery(this.sql, auth.state, req.vaultId, body, req.claims.kind !== 'email_otp');
+        return putRecovery(this.sql, auth.state, req.vaultId, body, !hasRecoveryRights(req.claims.kind));
       default:
         throw new ApiError('not_found');
     }

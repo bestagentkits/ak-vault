@@ -165,10 +165,40 @@ directories themselves are the authority for exact file names.
 | L4 | An agent or non-human device approves a lease | Agent, machine device | Grants are signed by a human `owner`/`editor` device whose current `sign_pub` is `approver_key`; machine and reader devices are refused; the CLI applies its agent-ancestor guard; a requester never grants itself | Vectors: `lease.json` (`self_grant`); worker lease tests (machine, reader, wrong key) |
 | L5 | A sandbox token or non-member key reaches other vault data | Leaked API key, sandbox | The lease identity reaches only its four routes, needs a member account's `api_key_device`/`email_otp` token, a key that is not a current or removed device, a proof, a live revocation lookup and a per-account budget; status and fetch answer only the requesting key | Worker lease tests (auth, isolation, budget) |
 | A4 | Request flooding or stale requests | Member device | Per-device, per-account and retained caps, 60 s..24 h lifetime, sweep to `expired`; a withheld decision fails closed | `worker/test/approval-request.test.ts` (caps, expiry) |
+| H1 | Someone other than the operator bootstraps a standalone issuer, or a bootstrap is replayed | Network, a reader of an old secret | Bootstrap is `404` unless the operator set the one-time secret; the request carries an HMAC under it (constant-time check) and the key's own signature, `ts` within ±60 s; a used secret is remembered by a domain-tagged hash and refused (`409`), so a leaked secret after use enrols nothing; a used or revoked key never re-enrols ([spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted)) | Vectors: `issuer.json` `bootstrap_invalid`; `worker/test/standalone-issuer.test.ts` bootstrap refusals, reuse, reset |
+| H2 | A standalone token minted for a key nobody enrolled, a revoked key, another enrolment, or with a widened kind | Network, revoked device, attacker key | Mint requires the key's signature over `aud`, `scope`, `sid` (= device ID) and `ts`, then an active enrolment; unknown and revoked keys get one answer (`403`); every token is short-lived (120 s), so revocation is enforced at mint; standalone verification accepts only the deployment's own keys and only `owner_key`/`machine`, external deployments refuse `owner_key` | Vectors: `issuer.json` `token_request_invalid`; `worker/test/standalone-issuer.test.ts` mint refusals, foreign-key and kind refusals, rotation |
+| H3 | A machine, unknown or revoked key enrols or revokes keys, or an enrolment document is forged or replayed late | Machine device, attacker key | Only an active `human` key may sign `issuer_enroll`/`issuer_revoke`; `by` must be the signer's device ID; documents live at most 600 s; a key cannot enrol itself and enrols once | Vectors: `issuer.json` `enroll_invalid`, `revoke_invalid`; `worker/test/standalone-issuer.test.ts` enrolment and revocation refusals |
+| H4 | A misconfigured standalone deployment (issuer not the audience, missing or mismatched signing key) serves tokens or enrols keys | Operator error | Fail closed: every verification, mint, enrolment, bootstrap and JWKS answer `503`; the JWKS publishes public halves only | `worker/test/standalone-issuer.test.ts` configuration refusals |
 
 Rows X1–X16 cover remote access (ADR 0002, ADR 0004); their vectors and tests land
 with the implementation, before the feature leaves staging. Rows K1–K3 cover the
 recovery kit email backup (ADR 0005).
+
+## When the operator is the user (self-hosted)
+
+A self-hosted Worker ([ADR 0008](../adr/0008-self-hosted-vault.md)) moves the server
+operator role from AgentKit to the person. What changes:
+
+- **Operator and user coincide.** The metadata the Worker sees (vault IDs, sizes, times,
+  device public keys, and in standalone mode the enrolled issuer keys and their times)
+  stays in the person's own Cloudflare account. Cloudflare still hosts the data and sees
+  what the Worker sees.
+- **Root of trust in standalone mode.** Control of the Cloudflare account replaces
+  control of an email inbox: whoever holds it can set a bootstrap secret, reset the
+  issuer to a key of their choosing and mint tokens for it (rows H1–H4). They still
+  cannot read a secret or join a vault without an owner device's signature or the
+  recovery kit and password, because the issuer never adds a member, device or
+  recipient. They can fetch the sealed recovery bundle through the recovery identity
+  and guess the vault password offline, as a holder of an `email_otp` session can on
+  the hosted service (row I4). The account needs strong second-factor sign-in.
+- **Upgrades are the person's job.** A self-hosted Worker can lag behind clients; the
+  `/v1/meta` version checks keep that safe but can stop sync until it is upgraded.
+- **A hostile server.** A person persuaded to pin an attacker's server would upload a
+  new vault's sealed recovery bundle there (offline guessing of the vault password).
+  The CLI's explicit server pin (ADR 0008 D5, agentkit) bounds that; it is not built yet.
+- **Unchanged.** A compromised self-hosted Worker has the powers of a compromised hosted
+  Worker: refuse, delay, roll back (detected by checkpoints), see ciphertext and
+  metadata, and no more.
 
 ## Explicit limitations
 

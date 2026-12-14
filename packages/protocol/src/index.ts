@@ -494,3 +494,33 @@ export {
 export { ENTRY_ORIGINS, SEARCH_FIELDS, parseToolArgs, parseToolResult } from './relay-tools.js';
 export { VAULT_TOKEN_SHORT_MAX_SECONDS, isShortLivedVaultToken, shortLivedVaultTokenUsable } from './vault-token.js';
 export { changesHeadTag, type ChangesHead } from './changes-head.js';
+export {
+  ISSUER_BOOTSTRAP_SECRET_MIN_LENGTH,
+  ISSUER_CLOCK_SKEW_SECONDS,
+  ISSUER_CONTEXT,
+  ISSUER_DOC_MAX_LIFETIME_SECONDS,
+  ISSUER_KEY_KINDS,
+  ISSUER_TOKEN_SCOPES,
+  issuerBootstrapInput,
+  issuerBootstrapMac,
+  issuerBootstrapSecretHash,
+  p256JwkThumbprint,
+  parseIssuerBootstrap,
+  parseIssuerEnroll,
+  parseIssuerRevoke,
+  parseVaultTokenRequest,
+  signIssuerBootstrap,
+  signIssuerEnroll,
+  signIssuerRevoke,
+  signVaultTokenRequest,
+  vaultTokenRequestSigned,
+  verifyIssuerBootstrap,
+  verifyIssuerSigned,
+  verifyVaultTokenRequest,
+  type IssuerBootstrapDoc,
+  type IssuerEnrollDoc,
+  type IssuerKeyKind,
+  type IssuerRevokeDoc,
+  type IssuerTokenScope,
+  type VaultTokenRequest,
+} from './issuer.js';

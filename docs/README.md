@@ -23,7 +23,7 @@ page to find the owner of a question.
 | Which tests exercised each red-team scenario, and what they found | [Red-team evidence](./security/red-team-evidence.md) |
 | How to run the real CLI on two devices against a local Worker (soak, latency, disclosure) | [Docker two-device e2e](../e2e/docker/README.md) |
 | Incidents, kill switch, rollback, restore, key rotation | [Runbooks](./operations/runbooks.md) |
-| How to run your own Worker with your own token issuer, with a JWKS URL or inline keys (preview; standalone mode not covered yet) | [Self-host guide](./operations/self-host.md) |
+| How to run your own Worker with your own token issuer (JWKS URL or inline keys), or as its own issuer in standalone mode (preview; standalone needs an unreleased CLI) | [Self-host guide](./operations/self-host.md) |
 | What it costs on Cloudflare | [Cost model](./operations/cost-model.md) |
 | What the rollback, restore and kill-switch rehearsals and the cost run showed | [Rehearsal log](./operations/rehearsal-2026-10.md) |
 | Landing page visual design | [Design guidelines](./design-guidelines.md) |

@@ -1,4 +1,4 @@
-# Self-host guide: bring your own issuer (preview)
+# Self-host guide (preview)
 
 > **Preview.** This guide covers only the external-issuer mode of
 > [ADR 0008](../adr/0008-self-hosted-vault.md) (D2), which uses the Worker's existing
@@ -6,8 +6,9 @@
 > [#236](https://github.com/bestagentkits/ak-vault/issues/236) asks for: nobody has yet
 > followed it to a working two-device sync on a fresh account, and the CLI side relies on
 > settings meant for development. **Standalone mode** (the Worker issues its own tokens, no
-> account system) is accepted in ADR 0008 D3 but is **not covered here**; it is being
-> built and is not usable yet. Sync itself is pre-release ([status](../status.md)); do not keep production
+> account system, ADR 0008 D3) is in the Worker but **not usable yet**: it needs `ak`
+> CLI commands that agentkit has not shipped. Its setup is described
+> [below](#standalone-mode-requires-a-cli-not-yet-released) for reference. Sync itself is pre-release ([status](../status.md)); do not keep production
 > credentials in a self-hosted vault.
 
 ## Who this is for
@@ -146,3 +147,62 @@ own Worker and config file:
 Protect the Cloudflare account with strong second-factor sign-in: whoever controls it
 controls your Worker's configuration and data (ciphertext and metadata only; see the
 [threat model section of ADR 0008](../adr/0008-self-hosted-vault.md#threat-model-when-the-operator-is-the-user)).
+
+## Standalone mode (requires a CLI not yet released)
+
+> **Not usable yet.** The Worker side is implemented and tested
+> ([spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted)), but a person
+> needs `ak` CLI support to bootstrap a key, enrol devices and pin the server
+> (`ak secrets server set|show|reset`, ADR 0008 D5). That lives in agentkit and has not
+> shipped; nobody has run this mode end to end. Do not keep real secrets in it.
+
+Standalone mode makes your Worker its own token issuer: no ak-web, no email, no
+passwords. Your Cloudflare account is the root of trust; device keys you enrol are the
+only sign-in. One deployment serves one account. The dashboard, remote MCP, input
+requests and leases stay off in this mode whatever their flags say.
+
+Follow the deployment steps above, with these differences:
+
+1. In your config's `vars`, set `VAULT_ISSUER_MODE` to `"standalone"` and set both
+   `VAULT_ISSUER` and `VAULT_AUDIENCE` to your Worker's own origin (they must be equal,
+   or every authenticated request answers `503`). Leave `VAULT_JWKS_URL` and
+   `VAULT_JWKS_JSON` unset; they are ignored. You need no
+   `REVOCATION_WEBHOOK_SECRET`: standalone tokens live 120 s and are revoked at mint.
+2. Create the token signing key, a P-256 private JWK, on a trusted machine without
+   echoing it, into a `0600` file outside the repository, and pipe the file into
+   `wrangler secret put VAULT_ISSUER_SIGNING_KEY -c wrangler.self-host.jsonc`. Then
+   delete the file. Without a valid key every mint, enrolment and token check answers
+   `503`.
+3. Deploy, then check that `GET <origin>/v1/meta` shows `auth.issuer_mode`
+   `standalone` and `GET <origin>/.well-known/jwks.json` lists one key.
+4. **Bootstrap your first device.** Generate at least 32 random bytes as base64url (43
+   or more characters) into a `0600` file and pipe it into
+   `wrangler secret put VAULT_BOOTSTRAP_SECRET`. Give the same secret to the CLI's
+   bootstrap command on your first device, which enrols that device's key as your human
+   owner key. The secret works once. **Delete it** afterwards
+   (`wrangler secret delete VAULT_BOOTSTRAP_SECRET`); the bootstrap route then answers
+   `404`.
+5. **Add devices** with the CLI on an enrolled device: it signs an enrolment for the new
+   device's key in the same step as the usual enrolment approval. A device still joins a
+   vault only through a membership event your owner device signs.
+
+Operating it:
+
+- **Revoke a device** with the CLI on any enrolled human device. The device cannot mint
+  again and loses access within 120 s. Remove it from your vaults as usual too.
+- **Lost every device.** Set a new bootstrap secret. Bootstrapping with it revokes every
+  enrolled key, enrols the new device's key and keeps your account, so you can run the
+  normal recovery with your recovery kit and password. Keys are enrolled once: bootstrap
+  with a fresh device key, not an old one.
+- **Rotate the signing key.** Put the current key into
+  `VAULT_ISSUER_SIGNING_KEY_PREVIOUS`, a new key into `VAULT_ISSUER_SIGNING_KEY`, deploy,
+  and delete the previous key after at least 120 s. Tokens signed by a key you removed
+  stop working at once; clients mint new ones.
+- **Changing the origin** (`VAULT_AUDIENCE`) starts an empty issuer registry: bootstrap
+  again.
+- **Who can take over.** Whoever controls your Cloudflare account can set a bootstrap
+  secret and mint tokens for a key of their choosing. They still cannot read a secret
+  without an owner device's signature or your recovery kit and password, but they can
+  fetch the sealed recovery bundle and guess your vault password offline. Use strong
+  second-factor sign-in on the account and a strong vault password (see the
+  [threat model](../security/threat-model.md#when-the-operator-is-the-user-self-hosted)).

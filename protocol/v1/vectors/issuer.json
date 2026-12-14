@@ -1,0 +1,901 @@
+{
+  "version": 1,
+  "description": "Standalone issuer documents (spec §9.9). bootstrap: input = utf8(\"akv1/issuer-bootstrap\") || 0x0A || cjson(doc minus sig and mac); mac = HMAC-SHA256(utf8(secret), input); sig = Ed25519(sign_pub key, input). signIssuerBootstrap(seed, secret, {aud, ts}) MUST reproduce doc; verifyIssuerBootstrap(doc, secret, {aud, now}) checks order: shape (exact keys; v: unsupported_version; type, aud other than expected, sign_pub 32 B, mac 32 B, sig 64 B: bad_request), |now - ts| <= 60 (unauthorized), mac (unauthorized), sig (invalid_signature). secret_hash = b64(SHA-256(utf8(\"akv1/issuer-bootstrap-secret\\n\") || utf8(secret))). enrolments/revocations: signed by the enrolled human key `by` under \"akv1/issuer-enroll\" / \"akv1/issuer-revoke\"; parse order: shape (exact keys; v: unsupported_version; type, aud, by 16 B, sign_pub 32 B or did 16 B, kind in {human, machine}, sig 64 B: bad_request), a key enrolling itself (bad_request), exp <= iat or exp - iat > 600 (bad_request), now outside [iat - 60, exp) (unauthorized); then verifyIssuerSigned(doc, signer_pub): kid(signer_pub) != by (bad_request), signature (invalid_signature). token_requests: body {sign_pub, scope, ts, sig}, sig = Ed25519(sign_pub key) under \"akv1/vault-token-request\" over cjson({aud, scope, sid, sign_pub, ts}) with sid the enrolment ID; parse: exact keys, sign_pub 32 B, scope a non-empty array of distinct vault scopes, sig 64 B (bad_request), |now - ts| <= 60 (unauthorized); verify (invalid_signature). jwk_thumbprints: RFC 7638 kid = b64(SHA-256(cjson({crv:\"P-256\",kty:\"EC\",x,y}))).",
+  "aud": "https://vault.self-host.example",
+  "bootstrap_secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+  "keys": [
+    {
+      "name": "owner",
+      "sign_seed": "4nE8hOiW0BM7aE4gfAACfeBTokjrDUdyJsSQr9lzXtw",
+      "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "did": "8A7qV3ZaAok1P3AxQPc_hA"
+    },
+    {
+      "name": "laptop",
+      "sign_seed": "bxrr-Zx1HqxJmnQuPyeDmpVwjwUiK6aoz2ieNfV1bic",
+      "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "did": "rs7BPqRHFibg3KScv6ua3g"
+    },
+    {
+      "name": "ci",
+      "sign_seed": "6cIEHBQiiI1Qq7J883BFq5m1SwnXKcrlEL0cacJqm9c",
+      "sign_pub": "KiiJkRV6kCBcmKvbWJlIjl6HDd5zroAA7EtXmzaiGuc",
+      "did": "IRAYAm8yNNGxLH654M8nDA"
+    },
+    {
+      "name": "mallory",
+      "sign_seed": "3nPaOPP8vjaU5h2GdHgcYi3C2U_Dw9cM6ykNxjsZLvQ",
+      "sign_pub": "pzMhg3vPgPLqiD2ViWx5CgFiNRG0Bma01UsV9qc0MyM",
+      "did": "wKZPUFnS5nPOI5C0RSgknQ"
+    }
+  ],
+  "bootstrap": {
+    "signer": "owner",
+    "now": 1767275600,
+    "did": "8A7qV3ZaAok1P3AxQPc_hA",
+    "secret_hash": "G2AXR1_jy9g_5ein7gGcF495VMbSQQM5JNcaEe1qjgI",
+    "doc": {
+      "v": 1,
+      "type": "issuer_bootstrap",
+      "aud": "https://vault.self-host.example",
+      "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "ts": 1767275600,
+      "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+      "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+    }
+  },
+  "enrolments": [
+    {
+      "name": "human_laptop",
+      "signer": "owner",
+      "now": 1767275600,
+      "did": "rs7BPqRHFibg3KScv6ua3g",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "1H3raTwNoHrrQ7KBMtwBy08UTLhSt9yrvBuMd3TbHrstG87JSiK-B3gmjd69_sCwOCJ-ZnhBOKNBlzGh0C9rAw"
+      }
+    },
+    {
+      "name": "machine_ci",
+      "signer": "owner",
+      "now": 1767275899,
+      "did": "IRAYAm8yNNGxLH654M8nDA",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "KiiJkRV6kCBcmKvbWJlIjl6HDd5zroAA7EtXmzaiGuc",
+        "kind": "machine",
+        "iat": 1767275600,
+        "exp": 1767275900,
+        "sig": "WsWj7zYKaQrdeDJjDihKEqg38MOuCjQaekNPxTQ4U6G1BOYS5YLXmoF_aO2RtI3fQVg5tEpsO-MkmK5mhZ4UCg"
+      }
+    }
+  ],
+  "revocations": [
+    {
+      "name": "laptop_revokes_ci",
+      "signer": "laptop",
+      "now": 1767276199,
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "JVpTbGfOigMb6875FEvlutHLEu2HdIl6ioMfim9XpvCV33Rc62YYZFB9rhLaq2zzK4EA95vQzuXCkIElR6TpDA"
+      }
+    },
+    {
+      "name": "owner_revokes_itself",
+      "signer": "owner",
+      "now": 1767275540,
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "did": "8A7qV3ZaAok1P3AxQPc_hA",
+        "iat": 1767275600,
+        "exp": 1767275660,
+        "sig": "XK0Nsr6WAKL4xG4Fnb3Ntuo88z_Dii10bSyE7RbI9EwISZKM_gaaBgNd6oj5n3OIYb3YU8NiN5St0o6QjOSGDg"
+      }
+    }
+  ],
+  "token_requests": [
+    {
+      "name": "read_write",
+      "signer": "laptop",
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "now": 1767275660,
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      }
+    },
+    {
+      "name": "read_only",
+      "signer": "laptop",
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "now": 1767275540,
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read"
+        ],
+        "ts": 1767275600,
+        "sig": "1qhbGvTjnGi2cVm2nArWJhxfZyAkWw6l2xD-GpEu0lQCRwKkzVjHh8sD2f1dzABxVTwCOABk1An5sxHLIJX3AQ"
+      }
+    }
+  ],
+  "jwk_thumbprints": [
+    {
+      "jwk": {
+        "x": "XT2WgsHuU3MpgX8bNny_8XLUObI6ITli3h8epl3Rb30",
+        "y": "2Od4MGZpouHjRLpJkLHdVSqcYPCvEAhKo70AJsClNkA"
+      },
+      "kid": "bsm37j15UbXGfnqKei-eNxH9T22SQFqseMWn0x35TcA"
+    }
+  ],
+  "bootstrap_invalid": [
+    {
+      "name": "version_2",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 2,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "TVtAXfbYuVVnpqz_0Hw36K8tSNQd99cVEiUgAw2HHO0",
+        "sig": "PCqtciQwzh75MsgcA2q1zYKW9DptrluzsDaX4sRA0xcIX8OUOuOUibvk7dcyNGzlN7FUTg1Yt0ZDoQB7u0SDBw"
+      },
+      "expect_error": "unsupported_version"
+    },
+    {
+      "name": "extra_field",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "kind": "human",
+        "mac": "Bf2D28hy54MSvSKo2klD5LPETGVS_0w5qbCiAxcIoSE",
+        "sig": "KlWyN1LzolZT5OmKBVSLWZJ_FmnXbNA85TH7cq74wd14mUg4kQaiNVT-XFP2njnC9t_D9Yw30UDnIitdCH_uBw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "missing_mac",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "wrong_type",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "Ulf6nSONfSag4f7faj94IMqnIqEhGKnCVrtLSmcGbBQ",
+        "sig": "bpqnkAQE_0E3gkdYWxTAN-22T-W14oB2UiPG9yKIU-AjDPeY6xuosTqV_2B9e_C-nWf4eyFkBYdn2wJ1DXtyBQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "other_audience",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.other.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "OJch6Du6f1l9Pnw6RIPwYPFNyESJvdjnZpuowxzByfo",
+        "sig": "S5jj8tWA_7JtcbAU6TFo8DGBdGiNT7z8oa76-AT5u-8gR7pz8PgaoJpXoOSzLHG3KUeQYncOxUgB2i1G2qNFDQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "short_sign_pub",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "tQVscg2MgcmYAKzfej_ejvwbqgWDP8RWI0u1jYN_LA",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "ts_too_old",
+      "now": 1767275661,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "ts_in_future",
+      "now": 1767275539,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "wrong_secret",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-other-0123456789abcdef",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "tampered_mac",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3_ngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "mac_under_other_secret",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "uRzJk9ZibLNYYLtNFlmvkaUJmH-usGTWvH3dKGRdQss",
+        "sig": "xYYBAJrZeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "signed_by_other_key",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "GH-xcvroMv9W7cESzE_xlRqoBDOdKbKFeNxhuUpX6jkSZ2o41K0AjX-X7t1OIHV0GTtlr2Ovqfs1uxyIHg_pBQ"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "tampered_sig",
+      "now": 1767275600,
+      "secret": "synthetic-bootstrap-secret-0123456789abcdefghijk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_bootstrap",
+        "aud": "https://vault.self-host.example",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "ts": 1767275600,
+        "mac": "3vngwG5vk9jhewarwVw8yDn7ZV9XhAuV-aZL6GNQXjY",
+        "sig": "xYYBAJrYeDJA7OwH_TdYs4Fb6YQwHVP11VYqyMHp0T4fi0tk0M5XbFeOxpL2SwxwQ3vmGtzkjUkdaxx-VAjdBA"
+      },
+      "expect_error": "invalid_signature"
+    }
+  ],
+  "enroll_invalid": [
+    {
+      "name": "version_2",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 2,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "qZvmRpaW-ftSqku3sTmoMwjjx8iosTtD6wZ1nKfMTwS-VxkSgTdx8X7aUO4CnbaUOwpZZFWgoQKVd8bjFCRgCg"
+      },
+      "expect_error": "unsupported_version"
+    },
+    {
+      "name": "extra_field",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "role": "owner",
+        "sig": "lZTLsNAzCshRIVjNGZ4SJmsDr5YEDlKgn8pBsqtJhCzqZO3rQB8Hbyuy6Q6vkDEPX1aU_siNW2iU1uQNmu9sCA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "missing_kind",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "yBwlfggH5wSFKP3PKcwN7z7XMXGTOd2bb8VgnlMPNpw4s9CLUTtzS_5D6-y8mc_Zhfj6WH7ny233kTrkoYTVAw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "unknown_kind",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "browser",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "BzesfeFHmoxYvK5FIaRMyMlleFvzbLbj64ChMOHajLZWmUVgKa11wsJNIqfkZy_c7JOJRvpccvHcPZzkGjhgBg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "wrong_type",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "T4XzWQ2bw44rDm6UQ3xkQkhR9uDe9_Bj-erQ3aLUROQ9AFwYwQyqPCkeK6eQ6fJUgIivflJxrTqIdYpur511Dw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "other_audience",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.other.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "WFhh8BZ9KVRlgG0ZaYF76GfNiQpyHW_MwKFqjdwS49KkoKNysOjdJ_kDv7AhVLwnZZsdZtfrBDMSI81t2-s8Bg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "enrols_itself",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "04g993US6KHnyMzIv6675Kg1V6DHCj0-aedGBxVpt0Msrwe1EWv1TG0gguEylFFUg4uXUkfprI97nlrWpKxpCQ"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "exp_not_after_iat",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767275600,
+        "sig": "1aRtIMp7CJDAcR5wd5NZSUIRxPUXPQSp3H5VoYJETx0tE2vZV1v6hl4hNVsLf__rtr1lK6O2IJVe66GMGuthAw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "validity_over_600",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276201,
+        "sig": "UrB8D0QIhFXn1Yv2-cmmpP2HPLS_fFyV0VYPzUnDYuJ0Xjku-WNXSEnmfaDj_uLHnMON4AABILzYIirINEdeDw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "expired",
+      "now": 1767276200,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "1H3raTwNoHrrQ7KBMtwBy08UTLhSt9yrvBuMd3TbHrstG87JSiK-B3gmjd69_sCwOCJ-ZnhBOKNBlzGh0C9rAw"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "not_yet_valid",
+      "now": 1767275539,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "1H3raTwNoHrrQ7KBMtwBy08UTLhSt9yrvBuMd3TbHrstG87JSiK-B3gmjd69_sCwOCJ-ZnhBOKNBlzGh0C9rAw"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "signer_not_by",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "1H3raTwNoHrrQ7KBMtwBy08UTLhSt9yrvBuMd3TbHrstG87JSiK-B3gmjd69_sCwOCJ-ZnhBOKNBlzGh0C9rAw"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "signed_by_other_key",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "V5_gYalUW8W-xIh1TNyCFXhJWRVebSA_EUJIbgLIs-B8cYfvaQBEyQS304yFCYDORMcPcqvg22_sFdm-UK9CDg"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "signed_under_revoke_context",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "Dyyzb5GisrVW2GILMCUK0ITs66PfJIfzjDqtypuo_PXLcaP2vTKZO71XSE1AbftkbiGd46zAH5Da03lES_dWCA"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "tampered_sig",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_enroll",
+        "aud": "https://vault.self-host.example",
+        "by": "8A7qV3ZaAok1P3AxQPc_hA",
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "kind": "human",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "1H3raTwMoHrrQ7KBMtwBy08UTLhSt9yrvBuMd3TbHrstG87JSiK-B3gmjd69_sCwOCJ-ZnhBOKNBlzGh0C9rAw"
+      },
+      "expect_error": "invalid_signature"
+    }
+  ],
+  "revoke_invalid": [
+    {
+      "name": "version_2",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 2,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "6jBWj-LmW8ftkTQdYPpnnBogB0XzBc_0ivnzNtHZbIQufxZtcNaHjIxWZeSUB4JxO4e6KbPMV19OfFzhohBXBQ"
+      },
+      "expect_error": "unsupported_version"
+    },
+    {
+      "name": "extra_field",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "kind": "machine",
+        "sig": "mfpzB_FO014USklEW1Rt9uQ4TjseAl048QVx4_ZkVff0xFbQuL5eR-KyYfodQEiXb1g6hYZ5ueBFS_Cb2yf7Cg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "short_did",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "xYo6sChU7u6WPuDRzqcT",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "3LMO0MW6FeAzA0n502H3w1RCFEiWz2Gqpf2aqKeXWDMTAkjy0sPsVCnP2dt88IVrdKudsdikCeBGvCdsLPQnBA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "other_audience",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.other.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "9XwLbV981v9wJzXMvzRgnJyXxlqc86AMzyStoBrjLTtd-Kd78X2ywkNe2JGczeDla505oGBTMx4VkKhAu7D1CA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "validity_over_600",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276201,
+        "sig": "nHX-3z_zETo7szl34dpbxBwsaZaoFulVcCTpyRP7BHouN0i3yI8eURlRzovFHS6-PiollztOvtN3fRDtBh4KCg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "expired",
+      "now": 1767276200,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "JVpTbGfOigMb6875FEvlutHLEu2HdIl6ioMfim9XpvCV33Rc62YYZFB9rhLaq2zzK4EA95vQzuXCkIElR6TpDA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "signer_not_by",
+      "now": 1767275600,
+      "signer_pub": "_AWUpXTdPXYvKmqZ2_IXy7whQoCQE_u59fXNGWEDPGI",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "JVpTbGfOigMb6875FEvlutHLEu2HdIl6ioMfim9XpvCV33Rc62YYZFB9rhLaq2zzK4EA95vQzuXCkIElR6TpDA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "signed_under_enroll_context",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "IRAYAm8yNNGxLH654M8nDA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "6qqtRP5sejMRFS-AmZN90aXzOr97ZPlrR7YrlXfWsyEYv_iIoPBZB6755FTmhahtGUi8Ks4CLN5t0fQdzF1IDw"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "tampered_did",
+      "now": 1767275600,
+      "signer_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+      "doc": {
+        "v": 1,
+        "type": "issuer_revoke",
+        "aud": "https://vault.self-host.example",
+        "by": "rs7BPqRHFibg3KScv6ua3g",
+        "did": "8A7qV3ZaAok1P3AxQPc_hA",
+        "iat": 1767275600,
+        "exp": 1767276200,
+        "sig": "JVpTbGfOigMb6875FEvlutHLEu2HdIl6ioMfim9XpvCV33Rc62YYZFB9rhLaq2zzK4EA95vQzuXCkIElR6TpDA"
+      },
+      "expect_error": "invalid_signature"
+    }
+  ],
+  "token_request_invalid": [
+    {
+      "name": "extra_field",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA",
+        "sid": "u1NwAaIJt7INPOM3ZHJByg"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "missing_ts",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "empty_scope",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "unknown_scope",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:admin"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "duplicate_scope",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:read"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "scope_not_array",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": "vault:read vault:write",
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "bad_request"
+    },
+    {
+      "name": "ts_too_old",
+      "now": 1767275661,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "unauthorized"
+    },
+    {
+      "name": "other_enrolment",
+      "now": 1767275600,
+      "sid": "3w2yDeD50iyNf9jWgV3urA",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "reordered_scope",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "XkZK16PGkpHDuk8W3EGmbC5rxcoyqMKzKb6yiGfbiNk",
+        "scope": [
+          "vault:write",
+          "vault:read"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "invalid_signature"
+    },
+    {
+      "name": "other_key",
+      "now": 1767275600,
+      "sid": "u1NwAaIJt7INPOM3ZHJByg",
+      "body": {
+        "sign_pub": "pzMhg3vPgPLqiD2ViWx5CgFiNRG0Bma01UsV9qc0MyM",
+        "scope": [
+          "vault:read",
+          "vault:write"
+        ],
+        "ts": 1767275600,
+        "sig": "VKNcwL-EpOhEpd04CteC3fuczxsszwAl92bKXe0oAACEGwPA61zZfjHTqhfmRo-9tUbJO4uowPCIVXI0oKwtAA"
+      },
+      "expect_error": "invalid_signature"
+    }
+  ]
+}

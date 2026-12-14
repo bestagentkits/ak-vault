@@ -18,12 +18,14 @@
   pricing [#63](https://github.com/bestagentkits/ak-vault/issues/63); release gates
   [#8](https://github.com/bestagentkits/ak-vault/issues/8). The CLI half (server pinning,
   `ak secrets server set|show|reset`) needs an agentkit issue.
-- **Wire contract:** none yet. The [protocol v1 spec](../protocol/v1/spec.md) stays
-  unchanged until the implementation issues land; no route, flag or document named
-  under D3 exists.
+- **Wire contract:** D3 is specified in
+  [spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted) with vectors in
+  `protocol/v1/vectors/issuer.json`. D2 changes no wire behavior.
 - **Rollout:** D2 is usable today as a preview through the
   [self-host guide](../operations/self-host.md). D3 is built now that this ADR is
-  accepted, behind a new flag that is off by default, staging first.
+  accepted, behind `VAULT_ISSUER_MODE`, off by default and set in no AgentKit
+  environment; it is not usable until the CLI (agentkit) ships the bootstrap,
+  enrolment and server commands.
 
 ## Context
 
@@ -137,9 +139,9 @@ OAuth authorization server.
      working as today, independently of the issuer.
    - **Recovery.** A person who loses every device sets a new bootstrap secret (they
      control the Cloudflare account), enrols a fresh human key and runs the existing
-     `recover` flow with the recovery kit and password. The bootstrap-enrolled key is the
-     only standalone key allowed to take the recovery-identity path, as `email_otp` is
-     today.
+     `recover` flow with the recovery kit and password. As implemented, every `human`
+     key mints `owner_key` sessions, which carry `email_otp`'s recovery rights (see
+     [implementation decisions](#implementation-decisions-2026-12-14)).
    - **New routes**, all under the standalone flag: `POST /v1/issuer/bootstrap`,
      `POST /v1/issuer/token`, `POST /v1/issuer/enrolments`,
      `POST /v1/issuer/revocations`, `GET /.well-known/jwks.json`. They widen the REVIEW.md
@@ -251,11 +253,51 @@ request, not here. What changes:
 - The Docker e2e gains a standalone-mode run, as the issue requires.
 - Hosted sync on `vault.agentkit.best` is unchanged; it stays the convenience option.
 
+## Implementation decisions (2026-12-14)
+
+Where the accepted shape left a choice, the implementation took the most conservative
+option it could build without another session kind, and the spec records each:
+
+- **Enrolment ID = device ID.** A key's enrolment ID is `kid(sign_pub)`, and a device ID
+  is enrolled at most once: a revoked key never comes back, by enrolment or bootstrap.
+  The CLI can therefore sign its token request (`sid` = enrolment ID) without learning
+  an ID from the server.
+- **Registry location.** The issuer registry is a separate instance of the existing
+  revocation registry class, named `issuer:<VAULT_AUDIENCE>`, so no new Durable Object
+  binding or migration (and no `wrangler.jsonc` change) is needed. Changing
+  `VAULT_AUDIENCE` therefore starts an empty registry; it also invalidates every token,
+  so nothing is lost that a fresh bootstrap does not restore.
+- **Recovery identity for every human key.** The proposal limited the recovery-identity
+  path to the bootstrap-enrolled key. Enforcing that would need a second human session
+  kind, which the owner did not decide; the owner did decide that `owner_key` carries
+  `email_otp`'s recovery rights. Every `human` key, bootstrapped or owner-enrolled,
+  therefore mints `owner_key`. The difference protects nothing measurable: only an
+  active human key can enrol a human key, and any human owner device can already read
+  the recovery bundle as a member. Revoking a key at the issuer stops it within 120 s.
+- **Session kinds by mode.** A standalone deployment accepts only `owner_key` and
+  `machine`; an external-issuer deployment refuses `owner_key`, so no hosted session
+  widens.
+- **Bootstrap off by default.** `POST /v1/issuer/bootstrap` answers `404` unless the
+  bootstrap secret is set, like the operator restore route. Bootstrap, enrolment and
+  mint also require a working signing key, so a misconfigured deployment enrols
+  nothing.
+- **Kill switch.** It refuses bootstrap, enrolment and mint; revocation and the JWKS stay
+  available, like the revocation webhook.
+- **Document lifetime.** Enrolment and revocation documents are valid for at most 600 s
+  with 60 s of skew; requests (bootstrap, token) carry a `ts` within ±60 s.
+- **Signing key and rotation.** The `kid` is the key's RFC 7638 thumbprint. The previous
+  key, in `VAULT_ISSUER_SIGNING_KEY_PREVIOUS`, verifies but never signs.
+- **Staging.** The flag is not added to staging: staging verifies ak-web's tokens, and
+  standalone mode requires `VAULT_ISSUER` to equal `VAULT_AUDIENCE`, so it cannot run on
+  the staging Worker. Standalone mode is exercised by the Worker integration tests and,
+  later, by the Docker e2e against a lab Worker (step 4).
+
 ## Implementation, in order (after acceptance)
 
 1. Spec and vectors for D3: enrolment, revocation and token-request documents, the new
-   session kind, the issuer routes (protocol issue).
-2. Worker: issuer object, routes and flag, staging only (Worker issue).
+   session kind, the issuer routes (protocol issue). Done in spec §9.9.
+2. Worker: issuer object, routes and flag, off by default (Worker issue). Done; see the
+   staging note above.
 3. CLI: `ak secrets server set|show|reset` and standalone bootstrap and enrolment
    (agentkit issue).
 4. Docker e2e against a standalone Worker; Free-plan CPU measurement; guide extended to

@@ -7,6 +7,16 @@
  */
 import { DurableObject } from 'cloudflare:workers';
 import type { Env } from '../env.js';
+import {
+  activeIssuerKey,
+  applyIssuerSchema,
+  bootstrapIssuer,
+  enrollIssuerKey,
+  revokeIssuerKey,
+  type IssuerKeyRecord,
+  type IssuerKind,
+  type IssuerOutcome,
+} from './standalone-issuer-store.js';
 
 /** A device-bound sync token: its session, its device and its age all apply. */
 export interface RevocationQuery {
@@ -46,6 +56,28 @@ export class RevocationRegistry extends DurableObject<Env> {
       CREATE TABLE IF NOT EXISTS webhook_events (event_id TEXT PRIMARY KEY, expires_at INTEGER NOT NULL);
       CREATE INDEX IF NOT EXISTS webhook_events_expiry ON webhook_events (expires_at);
     `);
+    // Standalone issuer tables (spec §9.9); used only by the `issuer:<audience>` instance.
+    applyIssuerSchema(this.sql);
+  }
+
+  /** Standalone issuer: the enrolled, unrevoked key `did`, or null. */
+  issuerKey(did: string): IssuerKeyRecord | null {
+    return activeIssuerKey(this.sql, did);
+  }
+
+  /** Standalone issuer: bootstrap with a verified, unused secret (by hash). */
+  issuerBootstrap(args: { secretHash: string; did: string; signPub: string; nowMs: number }): IssuerOutcome<{ sub: string; reset: boolean }> {
+    return this.ctx.storage.transactionSync(() => bootstrapIssuer(this.sql, args));
+  }
+
+  /** Standalone issuer: enrol a key under a verified owner-signed document. */
+  issuerEnroll(args: { by: string; did: string; signPub: string; kind: IssuerKind; nowMs: number }): IssuerOutcome<{ sub: string }> {
+    return this.ctx.storage.transactionSync(() => enrollIssuerKey(this.sql, args));
+  }
+
+  /** Standalone issuer: revoke a key under a verified owner-signed document. */
+  issuerRevoke(args: { by: string; did: string; nowMs: number }): IssuerOutcome<{ revoked: boolean }> {
+    return this.ctx.storage.transactionSync(() => revokeIssuerKey(this.sql, args));
   }
 
   /** True when the session, the device, or a token this old for `sub` is revoked. */
