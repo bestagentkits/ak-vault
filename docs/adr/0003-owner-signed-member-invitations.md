@@ -6,8 +6,9 @@
   [#127](https://github.com/bestagentkits/ak-vault/issues/127) by an agent on the owner's
   behalf (an owner decision, not a review). The answers are under
   [Owner decisions](#owner-decisions-2026-12-14). The acceptance covers those decisions
-  and the ADR text as proposed; it does **not** cover the D2 change, which is an
-  [implementation amendment](#implementation-amendment-2026-12-14-owner-confirmation-pending)
+  and the ADR text as proposed; it does **not** cover the D2 change or the D8 read after
+  `member_add`, which are
+  [implementation amendments](#implementation-amendment-2026-12-14-owner-confirmation-pending)
   awaiting owner confirmation.
 - **Amends:** nothing in force today. On acceptance and implementation it **widens**
   the outsider exception in [spec §9 item 4](../protocol/v1/spec.md#9-transport-authentication-worker)
@@ -191,7 +192,9 @@ offer with a key that reached it outside the Worker.
 8. **D8: the invitee verifies in two stages and trusts nothing early.** Before
    membership it can check only what `inviter_sign_pub` covers (the invitation, the
    offer, its checkpoint and `invite_accept`); it cannot read the membership log, because
-   spec §9 item 4 keeps that read from outsiders and this ADR adds none beyond D4. After
+   spec §9 item 4 keeps that read from outsiders and this ADR adds none beyond D4 (see
+   the [implementation amendment](#implementation-amendment-2026-12-14-owner-confirmation-pending)
+   for the joiner's own `invite_accept` read after `member_add`). After
    the `member_add` it reads the chain, verifies it from `trust_anchor`, checks that
    the inviter was a current human owner device at that position, that the added device
    record and role are its own, and the checkpoint against the chain
@@ -351,8 +354,9 @@ by an agent on the owner's behalf; these are owner decisions, not a review.
 
 ## Implementation amendment (2026-12-14, owner confirmation pending)
 
-Made by the implementing agent in [#127](https://github.com/bestagentkits/ak-vault/issues/127),
-**not** an owner decision and outside the scope of the Accepted status above:
+Made by the implementing agents in [#127](https://github.com/bestagentkits/ak-vault/issues/127)
+(D2) and [#128](https://github.com/bestagentkits/ak-vault/issues/128) (D8), **not** owner
+decisions and outside the scope of the Accepted status above:
 
 - **D2: the `aki1-` code carries the invited `role`.** The proposed D2 said the code
   carries no role. D3 makes the joiner commit to its full device record, `role`
@@ -363,6 +367,18 @@ Made by the implementing agent in [#127](https://github.com/bestagentkits/ak-vau
   inviter checks the revealed role and the joiner checks the `member_add` role
   ([spec §3.15](../protocol/v1/spec.md#315-member-invitations)).
 
-Until the owner confirms it on #127 (recorded by an agent on the owner's behalf), this
-amendment stands as an implementation choice; if the owner rejects it, D3 needs
-another way for the joiner to learn the role before the commit.
+- **D8: the joining device reads its own `invite_accept` after `member_add`.** D8 says
+  this ADR adds no outsider read beyond D4, yet the owner signs `invite_accept` and then
+  the `member_add` (D6), so a polling joiner can become a current device before it has
+  fetched the `invite_accept` that D8 requires it to verify. `invite.accept_get` therefore
+  also admits the joining device once it is a current device of the vault, matched on the
+  join's `did`, `sub` and `sign_pub`, for its own commit only, while the invitation is
+  `open` or `accepted`; a removed device is refused. The document is public and
+  owner-signed and the widening reveals nothing else
+  ([spec §9 item 4 and §9.9](../protocol/v1/spec.md#99-invitation-routes)).
+
+Until the owner confirms them on the issue each was made in (recorded by an agent on the
+owner's behalf), these amendments stand as implementation choices. If the owner rejects
+the D2 one, D3 needs another way for the joiner to learn the role before the commit; if
+the owner rejects the D8 one, the joiner must fetch `invite_accept` before the owner
+appends the `member_add`, which needs an ordering step between the two.
