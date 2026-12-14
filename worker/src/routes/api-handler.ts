@@ -13,14 +13,14 @@
 import { areGrantsRevoked, assertDeviceNotRevoked, isGrantRevoked } from '../auth/revocation-check.js';
 import { b64decodeLength, isShortLivedVaultToken, shortLivedVaultTokenUsable } from '@ak-vault/protocol';
 import { bearerToken, verifyToken, type VerifiedClaims } from '../auth/jwt-verify.js';
-import { inputRequestsEnabled, leasesEnabled, remoteAccessEnabled, type Env } from '../env.js';
+import { inputRequestsEnabled, invitationsEnabled, leasesEnabled, remoteAccessEnabled, type Env } from '../env.js';
 import { ApiError, type ApiResult } from '../http/errors.js';
 import { readBodyCapped } from '../http/read-body-capped.js';
 import { PROOF_HEADER, proofHeader } from '../http/renamed-header.js';
 import { LIMITS } from '../limits.js';
 import { relayStub } from '../relay/relay-rpc.js';
 import { RELAY_OPEN_HEADER, deviceKeyMatches, encodeRelayOpen, relaySessionRefusal } from '../relay/relay-session.js';
-import { isLeaseIdentityOp, isMutation } from '../vault/vault-request.js';
+import { isInviteIdentityOp, isLeaseIdentityOp, isMutation } from '../vault/vault-request.js';
 import { matchVaultRoute } from './api-routes.js';
 import { handleInputRequest, matchInputRoute } from './input-request-routes.js';
 import { meta, syncEnabled } from './meta-routes.js';
@@ -44,16 +44,16 @@ export async function handleApi(request: Request, env: Env, info: RouteInfo): Pr
   const inputRequests = inputRequestsEnabled(env);
   const inputRoute = inputRequests ? matchInputRoute(request.method, url.pathname) : null;
   if (inputRoute) return handleInputRequest(request, env, info, inputRoute);
-  const route = matchVaultRoute(request.method, url.pathname, { remoteAccess, leases: leasesEnabled(env) });
+  const route = matchVaultRoute(request.method, url.pathname, { remoteAccess, leases: leasesEnabled(env), invitations: invitationsEnabled(env) });
   if (!route) throw new ApiError('not_found');
   info.template = route.template;
   info.vaultId = route.vaultId;
 
   const token = bearerToken(request);
   const claims = await verifyToken(token, env);
-  // The lease identity is not a vault member, so its token never takes the short-lived
-  // exemption: the registry is consulted on every request (spec §9.6).
-  if (isLeaseIdentityOp(route.op)) await assertDeviceNotRevoked(env, claims);
+  // The lease identity and an invitee are not vault members, so their tokens never take the
+  // short-lived exemption: the registry is consulted on every request (spec §9.6, §9.9).
+  if (isLeaseIdentityOp(route.op) || isInviteIdentityOp(route.op)) await assertDeviceNotRevoked(env, claims);
   else await assertTokenNotRevoked(env, claims);
   const body = await readBodyCapped(request, LIMITS.request_body_max_bytes);
   const idempotencyKey = request.headers.get('Idempotency-Key');
@@ -88,6 +88,8 @@ export async function handleApi(request: Request, env: Env, info: RouteInfo): Pr
     ...(writeRequestId !== undefined ? { writeRequestId } : {}),
     ...(route.approvalRequestId ? { approvalRequestId: route.approvalRequestId } : {}),
     ...(route.leaseId ? { leaseId: route.leaseId } : {}),
+    ...(route.inviteId ? { inviteId: route.inviteId } : {}),
+    ...(route.joinCommit ? { joinCommit: route.joinCommit } : {}),
     ...(inputRequestId !== undefined ? { inputRequestId } : {}),
     method: request.method,
     htu: request.url,

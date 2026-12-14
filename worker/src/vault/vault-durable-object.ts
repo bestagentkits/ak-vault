@@ -68,7 +68,9 @@ import {
 import { createLease, fetchLease, getLease, grantLease, leaseStatus, listLeases, revokeLease } from './lease-store.js';
 import { enforceRateLimit, requireRateBudget } from './request-guard.js';
 import { authorize, preflightGenesis, type Authorized } from './vault-authorization.js';
-import { isMutation, type VaultRequest } from './vault-request.js';
+import { isInviteIdentityOp, isMutation, type VaultRequest } from './vault-request.js';
+import { MISSING_VAULT_LOOKUP, cancelInvitation, createInvitation, getInvitation, getJoinDocument, listInvitations, postAccept, postJoin, postOffer, postReveal } from './invitation-store.js';
+import { gateInvitee } from './invitee-gate.js';
 import { applyVaultSchema } from './vault-schema.js';
 import { replayStateFor, setReplayFlushScheduler } from './request-replay-state.js';
 
@@ -149,7 +151,11 @@ export class VaultDurableObject extends DurableObject<Env> {
           validateIdempotencyKey(req.idempotencyKey);
         }
         this.ensureSchema();
-      } else if (!this.vaultExists()) throw new ApiError('not_found');
+      } else if (!this.vaultExists()) {
+        // An invitee gets the uniform refusal of an unknown invitation, after the same lookups.
+        if (isInviteIdentityOp(req.op)) gateInvitee(req, { sql: null, state: null, lookup: MISSING_VAULT_LOOKUP });
+        throw new ApiError('not_found');
+      }
       const auth = this.authorizeAndCharge(req);
       if (!isMutation(req.op)) return this.read(req, auth);
       const replayed = req.op === 'lease.fetch' ? null : lookupIdempotent(this.sql, req);
@@ -214,6 +220,16 @@ export class VaultDurableObject extends DurableObject<Env> {
    * flood the device's own refusals also answer `rate_limited`.
    */
   private authorizeAndCharge(req: VaultRequest): Authorized {
+    if (isInviteIdentityOp(req.op)) {
+      // An outsider chooses its device IDs: its budgets are per account (invitee-gate.ts).
+      try {
+        if (isMutation(req.op)) validateIdempotencyKey(req.idempotencyKey);
+        return authorize(req, this.sql, this.membership);
+      } catch (err) {
+        enforceRateLimit(this.sql, 'invite_refused', req.claims.sub, req.nowMs);
+        throw err;
+      }
+    }
     requireRateBudget(this.sql, 'authorized', req.claims.did, req.nowMs);
     let auth: Authorized;
     try {
@@ -478,6 +494,14 @@ export class VaultDurableObject extends DurableObject<Env> {
         return this.ctx.storage.transactionSync(() => listLeases(this.sql, auth.state, req));
       case 'lease.get':
         return this.ctx.storage.transactionSync(() => getLease(this.sql, auth.state, req));
+      case 'invite.list':
+        return this.ctx.storage.transactionSync(() => listInvitations(this.sql, auth.state, req));
+      case 'invite.get':
+        return this.ctx.storage.transactionSync(() => getInvitation(this.sql, auth.state, req));
+      case 'invite.offer_get':
+        return getJoinDocument(this.sql, req, 'offer');
+      case 'invite.accept_get':
+        return getJoinDocument(this.sql, req, 'invite_accept');
       default:
         throw new ApiError('not_found');
     }
@@ -516,6 +540,18 @@ export class VaultDurableObject extends DurableObject<Env> {
         return grantLease(this.sql, auth.state, req, body);
       case 'lease.revoke':
         return revokeLease(this.sql, auth.state, req, body);
+      case 'invite.create':
+        return createInvitation(this.sql, auth.state, req, body);
+      case 'invite.cancel':
+        return cancelInvitation(this.sql, auth.state, req, body);
+      case 'invite.offer':
+        return postOffer(this.sql, auth.state, req, body);
+      case 'invite.accept':
+        return postAccept(this.sql, auth.state, req, body);
+      case 'invite.join':
+        return postJoin(this.sql, auth.state, req, body);
+      case 'invite.reveal':
+        return postReveal(this.sql, auth.state, req, body);
       case 'checkpoints.post':
         return postCheckpoint(this.sql, this.membership, auth.state, req.claims.did, body);
       case 'audit.post':

@@ -201,7 +201,11 @@ and `worker/test/input-form-redirect.test.ts`. `VAULT_LEASES_ENABLED` adds the s
 [ADR 0007](../adr/0007-sandbox-secret-leases.md) (the `…/leases` routes) on top of remote access;
 it is on for staging and production since 2026-12-01 by owner decision (pre-release, ADR accepted
 2026-11-26), and while off those routes answer
-`404`; its gate is tested in the Worker lease tests. The sync kill switch also stops it: with sync off, `/mcp`
+`404`; its gate is tested in the Worker lease tests. `VAULT_INVITATIONS_ENABLED` serves the
+member invitation routes of [ADR 0003](../adr/0003-owner-signed-member-invitations.md)
+(`…/invitations`, spec §9.9), independent of remote access; it is on for staging only (smoke
+tests) and unset in production, and while off those routes answer `404`; its gate is tested in
+`worker/test/invitation-routes.test.ts`. The sync kill switch also stops it: with sync off, `/mcp`
 answers `503 sync_disabled`. Route behavior is owned by `worker/src/index.ts`,
 `worker/src/env.ts` and `worker/test/remote-access-flag.test.ts`; the design and its
 plaintext-in-memory boundary by

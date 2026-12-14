@@ -52,6 +52,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Lookup requests: the requested `(key_epoch, tag)` pairs and the hits served | Answering name lookups; reveals which names a reader looks for, not the names |
 | Relay connection and call metadata: device ID, vault IDs and tool names from `hello`, `call_id`, vault ID and tool of each call, caller `client_id`/`grant_id`/scopes, result `ok` and error code, timing | Routing calls to a device and enforcing scopes, deadlines and rate limits |
 | Lease row: `lease_id`, account, sandbox request device ID and its public request and lease keys, key epoch, requested `ttl_s`, state, approver device ID and public key, decision, created, decided and expiry times, ciphertext sizes; the lease-identity token's `did` | Binding the lease to its account and requesting key, single use, expiry, caps and history |
+| Member invitation rows ([spec §3.15](../protocol/v1/spec.md#315-member-invitations), [§9.9](../protocol/v1/spec.md#99-invitation-routes)): the owner-signed invitation (vault ID, `invite_id`, role, inviter device ID and public key, times, `secret_hash`), signed cancellations, Worker state, created, expiry and close times; per join the commit, the joiner's token `sub`, `did` and `sign_pub`, the offer (including its signed checkpoint: sequence numbers and key epoch), the reveal (the joiner's device record, `nonce_j` and its label, untrusted display text of at most 64 printable ASCII bytes) and `invite_accept` | Holding the commit-reveal exchange between an owner device and an invitee ([ADR 0003](../adr/0003-owner-signed-member-invitations.md) D4). Joins other than an accepted one are deleted when the invitation closes (accepted, cancelled, expired or void) and an unanswered join `invite_join_ttl_s` after its commit; the invitation, its cancellations and the accepted join are purged `invitation_retention_s` after it closed. The offer discloses its checkpoint to a holder of the code before membership. The invite code and its `secret` are credential-like: never stored, logged, put in a URL, fixture or error; the join body carries the secret only to be hashed and compared. Owners see the joiner's account ID and label only, no email |
 | Quota and rate-limit counters | Abuse protection |
 | Durable Object point-in-time bookmarks (operator restore route only) | Positions in a vault object's storage history; they carry no vault contents |
 | Client IP and TLS metadata at the Cloudflare edge | Inherent to the platform |
@@ -133,7 +134,9 @@ vault. IndexedDB is readable by script running in the page, which is why the
 - Never record request or response bodies, ciphertext, wrap material, tokens,
   proofs, idempotency keys, recovery bundles, or any field from the encrypted table.
   The same applies to MCP request and response bodies, relay frames, sealed
-  operations, `name_tag` values and everything in the transit table above.
+  operations, `name_tag` values and everything in the transit table above, and for
+  member invitations the invite code, its `secret`, the joiner's label and the
+  `invite_id` and join commit (the route template stands in for the path).
   The operator restore route's signature and the `VAULT_OPERATOR_SECRET` it is keyed
   with are secrets. Its bookmarks go on the incident issue, not into logs.
 - Allowed fields: route template, status, stable error code, vault ID, device ID,

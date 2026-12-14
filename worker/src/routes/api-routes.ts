@@ -3,7 +3,8 @@
  * used in operational logs. IDs in the path must be canonical b64 of 16 bytes.
  * The remote-access routes (spec §9.6) match only when remote access is enabled;
  * otherwise they are unknown paths (404). The sandbox lease routes also need the lease
- * flag (`opts.leases`).
+ * flag (`opts.leases`). The member invitation routes (spec §9.9) need only the invitation
+ * flag (`opts.invitations`).
  */
 import { b64decodeLength } from '@ak-vault/protocol';
 import { ApiError } from '../http/errors.js';
@@ -18,6 +19,8 @@ export interface MatchedRoute {
   writeRequestId?: string;
   approvalRequestId?: string;
   leaseId?: string;
+  inviteId?: string;
+  joinCommit?: string;
 }
 
 const COLLECTIONS: Record<string, Partial<Record<string, VaultOp>>> = {
@@ -44,6 +47,46 @@ function opaqueId(value: string): string {
   return value;
 }
 
+/** A join commit in the path: canonical b64 of 32 bytes. */
+function commitId(value: string): string {
+  try {
+    b64decodeLength(value, 32);
+  } catch {
+    throw new ApiError('bad_request', { message: 'malformed id in path' });
+  }
+  return value;
+}
+
+/** `…/invitations` routes (spec §9.9). */
+function matchInvitationRoute(method: string, parts: string[], vid: string): MatchedRoute | null {
+  const t = '/v1/vaults/:vid/invitations';
+  if (parts.length === 5) {
+    if (method === 'POST') return { op: 'invite.create', template: `POST ${t}`, vaultId: opaqueId(vid) };
+    if (method === 'GET') return { op: 'invite.list', template: `GET ${t}`, vaultId: opaqueId(vid) };
+    return null;
+  }
+  const iid = parts[5];
+  if (!iid) return null;
+  if (parts.length === 6) return method === 'GET' ? { op: 'invite.get', template: `GET ${t}/:iid`, vaultId: opaqueId(vid), inviteId: opaqueId(iid) } : null;
+  if (parts.length === 7) {
+    if (method !== 'POST') return null;
+    if (parts[6] === 'cancel') return { op: 'invite.cancel', template: `POST ${t}/:iid/cancel`, vaultId: opaqueId(vid), inviteId: opaqueId(iid) };
+    if (parts[6] === 'joins') return { op: 'invite.join', template: `POST ${t}/:iid/joins`, vaultId: opaqueId(vid), inviteId: opaqueId(iid) };
+    return null;
+  }
+  // ['', 'v1', 'vaults', vid, 'invitations', iid, 'joins', commit, action]
+  if (parts.length !== 9 || parts[6] !== 'joins' || !parts[7]) return null;
+  const action = parts[8];
+  const ops: Record<string, Partial<Record<string, VaultOp>>> = {
+    offer: { POST: 'invite.offer', GET: 'invite.offer_get' },
+    reveal: { POST: 'invite.reveal' },
+    accept: { POST: 'invite.accept', GET: 'invite.accept_get' },
+  };
+  const op = action ? ops[action]?.[method] : undefined;
+  if (!op) return null;
+  return { op, template: `${method} ${t}/:iid/joins/:commit/${action}`, vaultId: opaqueId(vid), inviteId: opaqueId(iid), joinCommit: commitId(parts[7]) };
+}
+
 /** `…/leases` routes (spec §9.6). `seal-key` is a literal segment: a lease ID is 22 b64 characters. */
 function matchLeaseRoute(method: string, parts: string[], vid: string): MatchedRoute | null {
   const t = '/v1/vaults/:vid/leases';
@@ -65,7 +108,7 @@ function matchLeaseRoute(method: string, parts: string[], vid: string): MatchedR
 }
 
 /** Match `/v1/vaults/...`; returns null for paths that are not vault routes (404). */
-export function matchVaultRoute(method: string, pathname: string, opts: { remoteAccess: boolean; leases?: boolean }): MatchedRoute | null {
+export function matchVaultRoute(method: string, pathname: string, opts: { remoteAccess: boolean; leases?: boolean; invitations?: boolean }): MatchedRoute | null {
   const parts = pathname.split('/');
   // ['', 'v1', 'vaults', vid, collection?, itemId?]
   if (parts.length < 4 || parts[1] !== 'v1' || parts[2] !== 'vaults' || !parts[3]) return null;
@@ -105,6 +148,7 @@ export function matchVaultRoute(method: string, pathname: string, opts: { remote
     return null;
   }
   if (opts.remoteAccess && opts.leases === true && collection === 'leases') return matchLeaseRoute(method, parts, vid);
+  if (opts.invitations === true && collection === 'invitations') return matchInvitationRoute(method, parts, vid);
   if (parts.length !== 5) return null;
   const op = COLLECTIONS[collection]?.[method] ?? (opts.remoteAccess ? REMOTE_COLLECTIONS[collection]?.[method] : undefined);
   if (!op) return null;

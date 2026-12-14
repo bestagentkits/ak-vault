@@ -1,8 +1,8 @@
 /** Public, unauthenticated endpoints: `/healthz` and `/v1/meta`. Both work with the kill switch on. */
-import { remoteAccessEnabled, vaultsPerAccount, type Env } from '../env.js';
+import { invitationsEnabled, remoteAccessEnabled, vaultsPerAccount, type Env } from '../env.js';
 import { okResult, type ApiResult } from '../http/errors.js';
 import { META_PROOF_HEADER } from '../http/renamed-header.js';
-import { LIMITS, PROTOCOL_VERSIONS, REMOTE_ACCESS_LIMITS, WORKER_VERSION } from '../limits.js';
+import { INVITATION_LIMITS, LIMITS, PROTOCOL_VERSIONS, REMOTE_ACCESS_LIMITS, WORKER_VERSION } from '../limits.js';
 
 export function syncEnabled(env: Pick<Env, 'VAULT_SYNC_ENABLED'>): boolean {
   return env.VAULT_SYNC_ENABLED === 'true';
@@ -15,7 +15,8 @@ export function healthz(env: Env): ApiResult {
 export function meta(env: Env): ApiResult {
   const remote = remoteAccessEnabled(env);
   // Limits a deployment may configure are published as the value in force, not the default.
-  const limits = { ...LIMITS, vaults_per_account: vaultsPerAccount(env) };
+  // Invitation limits appear only where the invitation routes serve (a client keys off them).
+  const limits = { ...LIMITS, vaults_per_account: vaultsPerAccount(env), ...(invitationsEnabled(env) ? INVITATION_LIMITS : {}) };
   return okResult({
     version: WORKER_VERSION,
     protocol_versions: PROTOCOL_VERSIONS,

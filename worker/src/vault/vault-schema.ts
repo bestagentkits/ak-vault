@@ -97,6 +97,20 @@ export const VAULT_SCHEMA = `
     created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, grant_expires_at INTEGER, decided_at INTEGER, closed_at INTEGER
   );
   CREATE INDEX IF NOT EXISTS leases_account ON leases (account, state, created_at);
+  -- Member invitations (spec §3.15, §9.9): owner-signed documents and the joiners' commitments, reveals and
+  -- public keys. The invite secret is never stored, only the signed secret_hash. Joins other than an accepted
+  -- one are deleted when their invitation closes; closed invitations are purged after invitation_retention_s.
+  CREATE TABLE IF NOT EXISTS invitations (
+    invite_id TEXT PRIMARY KEY, inviter TEXT NOT NULL, inviter_sign_pub TEXT NOT NULL, role TEXT NOT NULL,
+    secret_hash TEXT NOT NULL, invitation TEXT NOT NULL, cancellations TEXT NOT NULL, state TEXT NOT NULL,
+    max_attempt INTEGER NOT NULL, created_at INTEGER NOT NULL, expires_at INTEGER NOT NULL, closed_at INTEGER
+  );
+  CREATE TABLE IF NOT EXISTS invite_joins (
+    invite_id TEXT NOT NULL, join_commit TEXT NOT NULL, account TEXT NOT NULL, device_id TEXT NOT NULL, sign_pub TEXT NOT NULL,
+    created_at INTEGER NOT NULL, expires_at INTEGER, offer TEXT, reveal TEXT, accept TEXT, joiner_record_hash TEXT,
+    PRIMARY KEY (invite_id, join_commit)
+  );
+  CREATE INDEX IF NOT EXISTS invite_joins_account ON invite_joins (invite_id, account);
 `;
 
 /**
