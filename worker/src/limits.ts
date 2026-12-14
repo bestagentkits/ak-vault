@@ -50,7 +50,10 @@ export const LIMITS = {
   recovery_blob_max_bytes: 16 * 1024,
   /** Max entries per audit append. */
   audit_batch_max: 100,
-  /** Max audit entries per vault. */
+  /**
+   * Max audit entries a vault stores at once: entries from the stream base (0, or the
+   * seq of the last owner prune, spec §7) to the head. Clients warn at 90% of it.
+   */
   audit_entries_per_vault: 100_000,
   /**
    * Max audit entries one `machine` device may append to a vault, over the vault's

@@ -52,7 +52,8 @@
  * `checkRollback(witnessed, incoming): void` (checkpoint comparison only; pair it with `verifyChangeLog`
  * and the head kept at the witnessed position to refuse a restored-then-regrown log).
  *
- * Audit (§7) — `deriveAuditKey`, `appendAuditEntry`, `verifyAuditChain(entries, {vaultKeys, vaultId, keyEpoch, witnessed?})`,
+ * Audit (§7) — `deriveAuditKey`, `appendAuditEntry`, `verifyAuditChain(entries, {vaultKeys, vaultId, keyEpoch, witnessed?, base?})`,
+ * `signAuditPrune`, `parseAuditPrune`, `verifyAuditBase(base, state)` (owner prune and stream base),
  * `auditEntryHash`, `parseAuditEventEnvelope`, `parseAuditEvent` (strict per-type fields; unknown types on
  * their envelope alone), `signAuditCheckpoint`, `verifyAuditCheckpoint`.
  *
@@ -226,8 +227,10 @@ export {
   type AuditEventEnvelope,
   type AuditHead,
   type VerifyAuditOptions,
+  type VerifiedAuditBase,
   type AuditChainEntry,
 } from './audit.js';
+export { parseAuditPrune, signAuditPrune, verifyAuditBase, type AuditBase, type AuditPrune } from './audit-prune.js';
 export {
   AUDIT_ATTESTATION_FLAGS,
   AUDIT_EVENT_TYPES,

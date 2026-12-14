@@ -45,6 +45,7 @@ contract in the [spec](./docs/protocol/v1/spec.md); attacks and their tests in t
 | Unknown version/algorithm accepted or silently downgraded | Closed sets; new identifier means new protocol version |
 | Wire change without regenerated vectors and green Go **and** TS | Follow the spec-change procedure in AGENTS.md |
 | A tombstone can be removed or bypassed | Keep tombstones for the vault's life |
+| Audit history deleted or rewritten by the Worker on its own, or by any request but an owner prune | Only `POST /v1/vaults/:vid/audit-prune` ([spec §7](./docs/protocol/v1/spec.md#7-encrypted-audit-stream), [#37](https://github.com/bestagentkits/ak-vault/issues/37)): full shared pipeline, a human `owner` device in an `email_otp` or `api_key_device` session (`browser` and `machine` sessions refused), and a prune signed by the caller over its own stored audit checkpoint; entries below it only |
 | Production config shares a key with ak-web's CLI signer or with staging | Separate secrets per environment |
 | A rollback or incident step deletes users' local caches or vaults | Leave local state alone; local resolve is the safe state |
 

@@ -17,6 +17,8 @@ export const VAULT_OPS = [
   'checkpoints.post',
   'audit.get',
   'audit.post',
+  // Owner prune of the audit stream below its own stored checkpoint (spec §7, "Pruning").
+  'audit.prune',
   'recovery.get',
   'recovery.put',
   // Remote access (spec §9.6), routed only where it is enabled.
@@ -91,5 +93,5 @@ export interface VaultRequest {
 
 /** Ops that mutate state: Idempotency-Key is required and the handler runs in one transaction. */
 export function isMutation(op: VaultOp): boolean {
-  return op === 'genesis' || op === 'sealed.ack' || op === 'writereq.close' || op === 'approval.post' || op === 'approval.decide' || op === 'approval.cancel' || op === 'lease.fetch' || op === 'lease.grant' || op === 'lease.revoke' || op.endsWith('.post') || op.endsWith('.put');
+  return op === 'genesis' || op === 'sealed.ack' || op === 'writereq.close' || op === 'approval.post' || op === 'approval.decide' || op === 'approval.cancel' || op === 'lease.fetch' || op === 'lease.grant' || op === 'lease.revoke' || op === 'audit.prune' || op.endsWith('.post') || op.endsWith('.put');
 }
