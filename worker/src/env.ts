@@ -3,6 +3,7 @@ import { LIMITS } from './limits.js';
 import type { AccountRelay } from './relay/account-relay-durable-object.js';
 import type { RevocationRegistry } from './revocation/revocation-registry.js';
 import type { VaultDurableObject } from './vault/vault-durable-object.js';
+import type { InlineJwks } from './auth/jwks.js';
 
 export interface Env {
   ASSETS: Fetcher;
@@ -49,9 +50,10 @@ export interface Env {
   /**
    * Inline public JWKS. Takes precedence over the URL. Used by tests and allowed for
    * self-hosters (ADR 0008, docs/operations/self-host.md): every key rotation is then a
-   * redeploy. AgentKit's own deployments use `VAULT_JWKS_URL`.
+   * redeploy. AgentKit's own deployments use `VAULT_JWKS_URL`. A JSON string, or the
+   * object Wrangler passes for a JSON object in `vars`; `jwks.ts` reads both.
    */
-  VAULT_JWKS_JSON?: string;
+  VAULT_JWKS_JSON?: InlineJwks;
   /** HMAC key for the revocation webhook (secret, never in config). */
   REVOCATION_WEBHOOK_SECRET?: string;
   /** Previous HMAC key, accepted only during a rotation overlap (secret). */

@@ -86,11 +86,14 @@ You need Node 22+, pnpm, a Cloudflare account and a hostname in a zone on that a
 
      **Inline keys instead of a JWKS URL.** You may set `VAULT_JWKS_JSON` instead of
      `VAULT_JWKS_URL` (owner decision on
-     [#236](https://github.com/bestagentkits/ak-vault/issues/236)): a JSON object
-     `{"keys":[…]}` holding your issuer's **public** P-256 keys, each with `kty` `EC`,
+     [#236](https://github.com/bestagentkits/ak-vault/issues/236)): a JWKS `{"keys":[…]}`
+     holding your issuer's **public** P-256 keys, each with `kty` `EC`,
      `crv` `P-256`, a non-empty `kid`, `x` and `y`, and optionally `alg` `ES256` and
-     `use` `sig` ([`worker/src/auth/jwks.ts`](../../worker/src/auth/jwks.ts)). The Worker
-     then makes no outbound fetch for keys. It takes precedence over `VAULT_JWKS_URL`
+     `use` `sig` ([`worker/src/auth/jwks.ts`](../../worker/src/auth/jwks.ts)). Either form
+     works in `vars`: a JSON object (`"VAULT_JWKS_JSON": {"keys": […]}`, which Wrangler
+     passes to the Worker already parsed) or an escaped JSON string
+     (`"VAULT_JWKS_JSON": "{\"keys\":[…]}"`). The Worker then makes no outbound fetch for
+     keys. It takes precedence over `VAULT_JWKS_URL`
      when both are set. Fail closed: malformed JSON refuses every token with `503`, and a
      key that does not meet those rules is skipped, so a token naming it is refused.
      Never put a private key (a JWK with `d`) there; the Worker ignores such a key, and

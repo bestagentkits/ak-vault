@@ -31,7 +31,7 @@ The Worker trusts exactly one token issuer, read from configuration
 ([`worker/src/env.ts`](../../worker/src/env.ts)): `VAULT_ISSUER` (exact `iss`),
 `VAULT_AUDIENCE` (exact `aud`, the deployment's own origin), and the issuer's public
 keys from `VAULT_JWKS_URL` (an `https://` URL, redirects refused) or, inline,
-`VAULT_JWKS_JSON` (then documented for tests only). Production and staging point these at ak-web. A person who wants to
+`VAULT_JWKS_JSON` (documented for tests only when this ADR was proposed). Production and staging point these at ak-web. A person who wants to
 run their own vault on their own Cloudflare account has two gaps:
 
 1. **No issuer.** ak-web mints vault tokens only for its own deployments' audiences, so a
