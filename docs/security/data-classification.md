@@ -42,7 +42,7 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Checkpoint fields (sequences, digests, author, timestamp), and the audit stream base after an owner prune (the pruner's audit checkpoint and signed prune document: `seq`, entry hashes, author, timestamp) | Relayed to devices for anti-rollback; readers verify a pruned audit stream from its base |
 | Attested appender of each audit entry: the `device_id` of the device whose authenticated request appended it ([spec §7](../protocol/v1/spec.md#7-encrypted-audit-stream)), the count of entries per `machine` device, and the count of pruned entries per appending device | Returned with the entry so readers can flag an entry that names another device or a machine's non-read event; enforcing `machine_audit_entries_per_device` |
 | Timestamps and ciphertext sizes | Inherent to storage; sizes leak approximate value length |
-| Token claims: `sub`, `sid`, `did`, `scope`, `jti`, `session_kind` (`email_otp`, `api_key_device`, `machine`, `browser`) | Authentication, authorization and revocation; `browser` restricts the dashboard device |
+| Token claims: `sub`, `sid`, `did`, `scope`, `jti`, `session_kind` (`email_otp`, `api_key_device`, `machine`, `browser`; on a standalone deployment `owner_key` or `machine`) | Authentication, authorization and revocation; `browser` restricts the dashboard device |
 | MCP token claims: `sub`, `client_id`, `grant_id` (= `sid`), `scope`, `jti` | Authorizing and revoking an MCP grant |
 | `name_tag` per record head (16-byte keyed tag and its `key_epoch`) | `lookup`; reveals which records share a name within an epoch, not the name ([spec §3.7](../protocol/v1/spec.md#37-name-tags-keyed-blind-index)) |
 | Seal-key document (vault ID, key epoch, membership position, `seal_pub`, author, time, signature) | Serving the key the MCP handler seals to |
@@ -56,6 +56,11 @@ the browser device, relay and remote MCP, [ADR 0002](../adr/0002-browser-device-
 | Quota and rate-limit counters | Abuse protection |
 | Durable Object point-in-time bookmarks (operator restore route only) | Positions in a vault object's storage history; they carry no vault contents |
 | Client IP and TLS metadata at the Cloudflare edge | Inherent to the platform |
+| Standalone issuer registry (self-hosted, [spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted)): the account's `sub`, each enrolled key's device ID, Ed25519 `sign_pub`, kind (`human`/`machine`), how it was enrolled (bootstrap or by which device ID), enrolment and revocation times; used bootstrap secrets as `SHA-256` hashes under the `akv1/issuer-bootstrap-secret` tag, with their use time | Deciding who may mint, enrol and revoke; refusing a reused secret or a revoked key; cascading a revocation; answering the owner-signed key list (keys only, to an active human key; never the secret hashes). Kept in the operator's own account; no secret value, name or token |
+
+A standalone deployment's signing key, previous signing key and bootstrap secret are
+Worker secrets: they never reach a log, error, response or the registry, and
+`/.well-known/jwks.json` publishes only the public coordinates of the signing keys.
 
 `device_remove.reason` is a closed set (`lost`, `stolen`, `retired`,
 `compromised`; [spec §4](../protocol/v1/spec.md#4-membership-log-owner-signed-hash-chained)),

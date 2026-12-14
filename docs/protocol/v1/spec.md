@@ -2023,7 +2023,9 @@ devices that honor it, not what a vault member can decrypt (§3).
    `https://vault.agentkit.best`, staging `https://vault-staging.agentkit.best`), `sub`, `exp`, `nbf`,
    `iat`, `jti`, `scope` ⊆ {`vault:read`,`vault:write`}, `sid`, `did`, and
    `session_kind` ∈ {`email_otp`, `api_key_device`, `machine`, `browser`}: how the
-   session behind the token signed in. ak-web MUST set it on every vault token. An
+   session behind the token signed in (a standalone deployment, §9.9, accepts exactly
+   {`owner_key`, `machine`} instead, and an external-issuer deployment refuses
+   `owner_key`). ak-web MUST set it on every vault token. An
    absent claim, any other value, or a non-string is `401 unauthorized`; the Worker
    never infers a kind, so a token minted without the claim is refused rather than
    read as a human session. The audiences `<origin>/mcp`, `<origin>/app` and
@@ -2140,6 +2142,12 @@ devices that honor it, not what a vault member can decrypt (§3).
    removal and rekey included, but cannot reseal: after a rekey it makes, the stored
    bundle cannot enroll a device (§3.5) until an owner device in an `email_otp`
    session reseals it. A token without `session_kind` is refused (item 1).
+   In standalone mode (§9.9) an `owner_key` session has the recovery operations this
+   item gives an `email_otp` session. The recovery identity and recovery enrollment of
+   §3.5 (the paths outside membership) are open only to an `owner_key` session whose
+   token carries `recovery_identity: true`, which the issuer mints for its
+   bootstrap-enrolled key alone; any other `owner_key` session is refused there with
+   `403 forbidden` before its proof is consumed. `machine` keeps its restrictions.
 5. Wrap routes. Wraps are uploaded only inside `PUT /v1/vaults/{vid}` (genesis) and
    `POST /v1/vaults/{vid}/membership` (`{"event","wraps"?,"bundle"?}`); there is no
    separate wrap upload. `GET /v1/vaults/{vid}/wraps?membership_seq=n` returns the
@@ -2504,6 +2512,134 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   request that is not such a tool call (see rate limits) an HTTP `429 rate_limited`, and the
   kill switch an HTTP `503 sync_disabled`, with the §10 error body. Messages never
   echo arguments.
+
+### 9.9 Standalone issuer (self-hosted)
+
+A self-hosted deployment with no token issuer of its own may issue its own vault
+tokens ([ADR 0008](../../adr/0008-self-hosted-vault.md) D3). The mode is the
+configuration value `VAULT_ISSUER_MODE`: exactly `standalone` selects it; anything else,
+or unset, is external-issuer mode, where every route of this section answers `404`
+and nothing below applies. The vault routes, documents and checks of §3 to §9.5 are
+unchanged in both modes; a standalone token only authenticates a device to them and
+never adds a member, device or recipient.
+
+**Configuration (fail closed).** In standalone mode:
+
+- `VAULT_ISSUER` MUST equal `VAULT_AUDIENCE`; otherwise every token verification, every
+  mint and the JWKS answer `503`.
+- The signing key is a P-256 private JWK (`kty` `EC`, `crv` `P-256`, `x`, `y`, `d`, each
+  coordinate 32 bytes) held as a deployment secret. Its `kid` is its RFC 7638
+  thumbprint, `b64(SHA-256(cjson({"crv":"P-256","kty":"EC","x","y"})))`. During a
+  rotation the previous key is a second secret, trusted for verification only. A
+  missing, malformed or mismatched key (the private half does not sign for the public
+  half), or a malformed previous key, is `503` on every verification, mint and JWKS
+  request. Tokens are verified in process against these keys only: `VAULT_JWKS_URL`
+  and `VAULT_JWKS_JSON` are ignored.
+- Remote access (§9.6 to §9.8) is off whatever its flag says: those routes need an OAuth
+  authorization server, which a standalone deployment is not.
+- §9 item 1 accepts exactly the session kinds `owner_key` and `machine`; any other is
+  `401 unauthorized`. External-issuer deployments refuse `owner_key`. An `owner_key`
+  token MUST carry the boolean claim `recovery_identity`; a missing or non-boolean
+  value is `401 unauthorized`. Other kinds ignore the claim.
+- `GET /v1/meta` adds `auth.issuer_mode: "standalone"`. External-issuer deployments
+  omit the field, so their answer is unchanged.
+
+**One account.** A standalone deployment serves one account. Its `sub` is a random
+16-byte ID (b64) chosen at the first bootstrap and kept across bootstrap resets. Shared
+vaults with other accounts are out of scope.
+
+**Key registry.** The issuer keeps the device signing keys (`sign_pub`, Ed25519) allowed
+to mint, each `human` or `machine`. A key's **enrolment ID is its device ID**
+`kid(sign_pub)` (§2). A device ID is enrolled at most once: once revoked, a key never
+comes back by any path. At most 64 keys are active and 1024 stored; past either,
+enrolment and bootstrap answer `413 quota_exceeded`. Keys enter the registry only
+through the two documents below; the issuer never enrols a key on its own. The
+registry remembers how each key entered (`bootstrap` or `enroll`) and, for an enrolled
+key, which key enrolled it.
+
+**Documents.** Canonical JSON objects with exact keys; `v` other than `1` is
+`unsupported_version`; any other shape fault, an `aud` other than `VAULT_AUDIENCE`
+and a `type` other than the one named are `bad_request`. Vectors: `issuer.json`.
+
+- **Bootstrap** (`akv1/issuer-bootstrap`):
+  `{"v":1,"type":"issuer_bootstrap","aud","sign_pub","ts","mac","sig"}`. Let
+  `input = utf8("akv1/issuer-bootstrap") || 0x0A || cjson(doc minus sig and mac)`.
+  `mac = b64(HMAC-SHA256(utf8(bootstrap secret), input))` proves the operator's
+  one-time secret; `sig = Ed25519(sign_pub's key, input)` proves the key. `ts` (unix
+  seconds) within ±60 s, else `unauthorized`; a wrong MAC is `unauthorized`, checked in
+  constant time before the signature; a wrong signature is `invalid_signature`. The
+  bootstrap secret is a deployment secret of at least 43 characters (the b64 of 32
+  random bytes).
+- **Enrolment** (`akv1/issuer-enroll`):
+  `{"v":1,"type":"issuer_enroll","aud","by","sign_pub","kind","iat","exp","sig"}`,
+  `kind` ∈ {`human`, `machine`}, `by` the device ID of the enrolling key, `sig` by that
+  key. A key cannot enrol itself (`kid(sign_pub) = by` is `bad_request`).
+- **Revocation** (`akv1/issuer-revoke`):
+  `{"v":1,"type":"issuer_revoke","aud","by","did","iat","exp","sig"}`, `did` the device
+  ID to revoke, `sig` by the key `by`. A key may revoke itself. Revocation
+  **cascades**: revoking a key also revokes, in the same transaction, every still
+  active key it enrolled, transitively, so a key enrolled from a stolen device goes
+  with it. Revoking the bootstrap key therefore revokes every key.
+- For both: `iat < exp <= iat + 600`, else `bad_request`; served only while
+  `iat - 60 <= now < exp`, else `unauthorized`. The verifier looks up `by`, requires
+  `kid(signer sign_pub) = by` (`bad_request`) and then the signature
+  (`invalid_signature`). Because these documents name their signer by device ID, the
+  lookup precedes the signature check; the routes answer an unknown, revoked or
+  `machine` signer and a signature that does not verify alike (`403 forbidden`), so
+  they do not reveal which device IDs are enrolled.
+- **Key list** (`akv1/issuer-list`):
+  `{"v":1,"type":"issuer_list","aud","sign_pub","ts","sig"}`,
+  `sig = Ed25519(sign_pub's key)` over
+  `utf8("akv1/issuer-list") || 0x0A || cjson(doc minus sig)`, `ts` within ±60 s
+  (`unauthorized`). The signer names itself by public key, so the signature
+  (`invalid_signature`) is checked before any registry lookup; the signer's device ID
+  `kid(sign_pub)` must then be an active `human` key.
+- **Token request** (`akv1/vault-token-request`), the body the CLI sends ak-web:
+  `{"sign_pub","scope","ts","sig"}`, `scope` a non-empty array of distinct values from
+  {`vault:read`, `vault:write`}, `ts` within ±60 s (`unauthorized`), and
+  `sig = Ed25519(sign_pub's key)` over
+  `utf8("akv1/vault-token-request") || 0x0A || cjson({"aud","scope","sid","sign_pub","ts"})`
+  with `aud = VAULT_AUDIENCE`, `scope` as sent, and `sid` the key's enrolment ID (its
+  device ID).
+
+**Routes.** None takes a bearer token: each document authenticates itself. Bodies are
+at most 4096 bytes (`413 quota_exceeded`); a body that is not JSON is `bad_request`.
+Any other method, or an unknown name under `/v1/issuer/`, is `404`. The kill switch
+(`VAULT_SYNC_ENABLED`) refuses bootstrap, enrolment and mint with
+`503 sync_disabled`, and is checked before anything else, so with sync off the
+bootstrap route does not tell whether a secret is set; revocation, the key list and
+the JWKS stay available, as the revocation webhook does (§9 item 3). A registry that
+cannot answer is `503`. The routes carry no per-client request budget: a deployment
+limits request rates at its platform (an availability concern only; see the threat
+model).
+
+| Route | Authenticated by | Effect and answer |
+|---|---|---|
+| `POST /v1/issuer/bootstrap` | MAC under the bootstrap secret and the key's signature | `404` unless the bootstrap secret is set. A secret already used, or a key already enrolled or revoked, is `409 conflict`. The first use creates the account; a later, new secret **revokes every enrolment** (a reset). Either way the key becomes a `human` key. `200 {"sub","did","enrolment_id","kind":"human","reset"}`. |
+| `POST /v1/issuer/enrolments` | signature of an active `human` key `by` | `by` unknown, revoked or `machine`, or a bad signature: `403 forbidden`; key already enrolled or revoked: `409 conflict`. `200 {"sub","did","enrolment_id","kind"}`. |
+| `POST /v1/issuer/revocations` | signature of an active `human` key `by` | `by` unknown, revoked or `machine`, or a bad signature: `403 forbidden`; `did` never enrolled: `404 not_found`. Revoking a revoked key changes nothing. `200 {"did","revoked","cascaded"}`: `revoked` whether `did` itself changed, `cascaded` how many other keys this request revoked. |
+| `POST /v1/issuer/keys` | signature of an active `human` key, over the key-list request | A bad signature: `invalid_signature`; the signer unknown, revoked or `machine`: `403 forbidden`. `200 {"keys":[{"did","sign_pub","kind","via","enrolled_by","created_at","revoked_at"}]}`, every stored key oldest first, revoked ones included; `via` is `bootstrap` or `enroll`, `enrolled_by` the enrolling key's device ID or `null`, times in unix seconds, `revoked_at` `null` while active. |
+| `POST /v1/issuer/token` | the key's signature over the token request | An unknown or revoked key is `403 forbidden` (one answer for both). `200 {"access_token","token_type":"Bearer","expires_in":120,"did","scope"}`. |
+| `GET /.well-known/jwks.json` | public | `{"keys":[…]}`: the current key, then the previous one during a rotation, each `{"kty","crv","x","y","kid","alg":"ES256","use":"sig"}`; never a private member. |
+
+**Minted tokens.** Header `{"alg":"ES256","typ":"JWT","kid"}` under the current signing
+key. Claims `iss` = `aud` = `VAULT_AUDIENCE`, `sub` the account, `sid` = `did` = the key's
+device ID, a random `jti`, `scope` the requested scopes sorted and space-joined,
+`session_kind` `owner_key` for a `human` key and `machine` for a `machine` key,
+`recovery_identity` on `owner_key` tokens only (`true` for the bootstrap-enrolled key,
+`false` for an owner-enrolled one; vectors: `issuer.json` `session_claims`), and
+`iat` = `nbf` = now, `exp = iat + 120`. Every standalone token is therefore short-lived
+(§9 item 3): revocation is enforced when it is minted, so a revoked key loses access
+within 120 s, and the revocation webhook is not used. A token request can be replayed
+within its ±60 s window to mint another token for the same key; the token is useless
+without that key, because every request also needs its proof (§9 item 2).
+
+**Recovery.** A person who has lost every device sets a new bootstrap secret, which
+revokes every key and enrols a fresh one, then runs the recovery flow of §3.5 with
+the recovery kit and password as an `owner_key` session of that bootstrap key: only
+the bootstrap-enrolled key may take the recovery identity (§9 item 4). The same reset
+is the remedy after a suspected compromise of any human key, because it revokes every
+key at once, including keys the owner does not know about.
 
 ### 9.10 Invitation routes
 
@@ -3027,6 +3163,18 @@ under an earlier revision does not verify and is reset rather than migrated.
   public keys inline instead of fetching them from a URL (ADR 0008, self-hosting); the
   redirect, backoff and TTL rules apply to the URL source. No wire body or vector
   changes.
+- **2026-12 (issue #236):** standalone issuer mode for self-hosted deployments, additive
+  and off unless `VAULT_ISSUER_MODE` is `standalone` (§9.9): bootstrap, enrolment,
+  revocation and token-request documents under the contexts `akv1/issuer-bootstrap`,
+  `akv1/issuer-enroll`, `akv1/issuer-revoke` and `akv1/vault-token-request`; routes
+  `/v1/issuer/{bootstrap,enrolments,revocations,keys,token}` and `/.well-known/jwks.json`;
+  the key-list request under `akv1/issuer-list`; cascading revocation; the session
+  kind `owner_key` (standalone only, with `email_otp`'s recovery operations, §9 item 4,
+  and the recovery identity only for the bootstrap-enrolled key, marked by the token
+  claim `recovery_identity`); `auth.issuer_mode` in `/v1/meta` in standalone mode only.
+  External-issuer deployments change nothing except that they now refuse `owner_key`,
+  which no issuer minted before. Vectors: new `issuer.json` (including `list_requests`,
+  `list_invalid`, `session_claims`); existing files are unchanged.
 - **2026-12 (issue #128):** the member invitation routes, additive: §9.10 defines the
   owner routes, the invitee identity and its four routes, and the invitation limits,
   behind `VAULT_INVITATIONS_ENABLED`; §9 item 4 lets the joining device read its own

@@ -14,8 +14,9 @@
  *    `recovery_sign_sk`, and `GET /membership` to verify the chain it must append
  *    to (spec §3.5, §9.4); nothing else. It presents its `sign_pub` in
  *    `AKV-Device-Key`; the token `did` must equal `kid(sign_pub)` and the proof
- *    must verify against that key. Only an `email_otp` session may take this path
- *    and recovery enrollment; `api_key_device` and `machine` sessions are refused
+ *    must verify against that key. Only an `email_otp` session, or a standalone
+ *    `owner_key` session of the bootstrap-enrolled key, may take this path and recovery
+ *    enrollment; `api_key_device`, `machine` and other `owner_key` sessions are refused
  *    (spec §9.4), so a leaked API key alone cannot collect bundles. Requests on
  *    this path also spend a per-account budget (`recovery_identity_requests_per_window`),
  *    so minting fresh device IDs does not buy fresh budgets. Exposure: any
@@ -40,7 +41,7 @@
  * bundle of a vault that has none (the genesis seal).
  */
 import { b64decodeLength, deviceIdFromSignPub, parseMembershipEvent, type DeviceRecord, type JsonObject, type MembershipResumePoint, type MembershipState } from '@ak-vault/protocol';
-import type { Scope } from '../auth/jwt-verify.js';
+import { hasRecoveryRights, mayTakeRecoveryIdentity, type Scope } from '../auth/jwt-verify.js';
 import { ApiError } from '../http/errors.js';
 import { MembershipStore } from './membership-store.js';
 import { hasIdempotentResult } from './idempotency.js';
@@ -109,8 +110,9 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
 
 /**
  * Ops a `browser` (dashboard) session may never call, whatever its device's role
- * (spec §9 item 1, ADR 0002 D1). The recovery-identity reads are refused to every
- * non-`email_otp` session by `requireHumanSession`; the relay refuses `browser`
+ * (spec §9 item 1, ADR 0002 D1). The recovery-identity reads are refused by
+ * `requireHumanSession` to every session other than `email_otp` and a standalone
+ * `owner_key` session whose token carries `recovery_identity: true`; the relay refuses `browser`
  * at its upgrade.
  */
 const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel', 'audit.prune', 'invite.create', 'invite.cancel', 'invite.offer', 'invite.accept']);
@@ -124,11 +126,14 @@ function refuseBrowserSession(req: VaultRequest): void {
 }
 
 /**
- * Fail closed: outside membership only an `email_otp` session is admitted (spec
- * §9.4). A token without `session_kind` never reaches here: verification refuses it (401).
+ * Fail closed: outside membership only a session that may take the recovery-identity
+ * path is admitted (spec §3.5, §9.4): `email_otp`, or in standalone mode an `owner_key`
+ * session of the bootstrap-enrolled key (spec §9.9); an owner-enrolled key's `owner_key`
+ * session is refused here. A token without `session_kind` never reaches here:
+ * verification refuses it (401).
  */
 function requireHumanSession(req: VaultRequest): void {
-  if (req.claims.kind !== 'email_otp') throw new ApiError('forbidden');
+  if (!mayTakeRecoveryIdentity(req.claims)) throw new ApiError('forbidden');
 }
 
 export interface Authorized {
@@ -214,7 +219,7 @@ function isRecoveryReadOrRotate(req: VaultRequest): boolean {
 }
 
 /**
- * Recovery operations need an `email_otp` session whatever the device's role,
+ * Recovery operations need an `email_otp` (or standalone `owner_key`) session whatever the device's role,
  * member or not (spec §9.4), with one exception: the genesis seal. A non-human
  * session may `PUT /recovery` while the vault has no bundle yet, so a vault it
  * created gets its first bundle; replacing a stored bundle is refused, except an
@@ -223,7 +228,7 @@ function isRecoveryReadOrRotate(req: VaultRequest): boolean {
  * bundle store re-checks inside the mutation's transaction.
  */
 function refuseNonHumanRecovery(req: VaultRequest, sql: SqlStorage): void {
-  if (req.claims.kind === 'email_otp') return;
+  if (hasRecoveryRights(req.claims.kind)) return;
   if (isRecoveryReadOrRotate(req)) throw new ApiError('forbidden');
   if (req.op === 'recovery.put' && hasRecoveryBundle(sql) && !hasIdempotentResult(sql, req)) throw new ApiError('forbidden');
 }

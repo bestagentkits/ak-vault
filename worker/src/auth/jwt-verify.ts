@@ -13,23 +13,47 @@
  * Every failure is `unauthorized`; nothing from the token is echoed.
  */
 import { MCP_SCOPES, b64decode, b64decodeLength, utf8Decode, utf8Encode, type McpScope } from '@ak-vault/protocol';
-import { inputResource, mcpResource } from '../env.js';
+import { inputResource, mcpResource, standaloneIssuer } from '../env.js';
 import { ApiError } from '../http/errors.js';
 import { LIMITS } from '../limits.js';
 import { getIssuerKey, type InlineJwks } from './jwks.js';
+import { standaloneVerifyKey } from './standalone-issuer-keys.js';
 
 export const SCOPES = ['vault:read', 'vault:write'] as const;
 export type Scope = (typeof SCOPES)[number];
 
 /**
- * How the session behind a token signed in. Only `email_otp` is a human session
- * that may take the recovery-identity path or perform a recovery operation; the
- * others never may (spec §9.1, §9.4).
+ * How the session behind a token signed in. Only `email_otp` and `owner_key` are
+ * human sessions that may take the recovery-identity path or perform a recovery
+ * operation; the others never may (spec §9.1, §9.4).
  * `browser` is the vault dashboard: a member device refused on genesis,
  * membership, recovery, seal-key publication, the sealed queue and the relay.
+ * `owner_key` is a human key enrolled at a standalone issuer (spec §9.9): accepted
+ * only in standalone mode, where `machine` is the only other kind accepted.
  */
-export const SESSION_KINDS = ['email_otp', 'api_key_device', 'machine', 'browser'] as const;
+export const SESSION_KINDS = ['email_otp', 'api_key_device', 'machine', 'browser', 'owner_key'] as const;
 export type SessionKind = (typeof SESSION_KINDS)[number];
+
+/** Kinds accepted in external-issuer mode: every kind but `owner_key`. */
+const EXTERNAL_KINDS: ReadonlySet<string> = new Set(['email_otp', 'api_key_device', 'machine', 'browser']);
+/** Kinds accepted in standalone mode: exactly the two a standalone issuer mints. */
+const STANDALONE_KINDS: ReadonlySet<string> = new Set(['owner_key', 'machine']);
+
+/** Whether a session kind carries the recovery rights (spec §9 item 4): `email_otp` and `owner_key`. */
+export function hasRecoveryRights(kind: SessionKind): boolean {
+  return kind === 'email_otp' || kind === 'owner_key';
+}
+
+/**
+ * Whether a session may take the recovery-identity path of spec §3.5 (the non-member
+ * bundle and membership reads, and recovery enrollment): an `email_otp` session, or an
+ * `owner_key` session whose token says `recovery_identity: true`, which a standalone
+ * issuer mints only for its bootstrap-enrolled key (spec §9.9). Owner-enrolled human
+ * keys keep the member recovery operations of §9 item 4 but not this path.
+ */
+export function mayTakeRecoveryIdentity(claims: Pick<VerifiedClaims, 'kind' | 'recoveryIdentity'>): boolean {
+  return claims.kind === 'email_otp' || (claims.kind === 'owner_key' && claims.recoveryIdentity === true);
+}
 
 export interface VerifiedClaims {
   sub: string;
@@ -40,6 +64,8 @@ export interface VerifiedClaims {
   exp: number;
   scope: Scope[];
   kind: SessionKind;
+  /** `owner_key` only: the token's `recovery_identity` claim was `true` (the bootstrap key). */
+  recoveryIdentity?: true;
 }
 
 export interface TokenConfig {
@@ -47,6 +73,10 @@ export interface TokenConfig {
   VAULT_AUDIENCE: string;
   VAULT_JWKS_JSON?: InlineJwks;
   VAULT_JWKS_URL?: string;
+  /** "standalone": keys come from the Worker's own signing keys, never the JWKS settings (spec §9.9). */
+  VAULT_ISSUER_MODE?: string;
+  VAULT_ISSUER_SIGNING_KEY?: string;
+  VAULT_ISSUER_SIGNING_KEY_PREVIOUS?: string;
 }
 
 const MAX_TOKEN_LENGTH = 8192;
@@ -94,8 +124,8 @@ function parseScope(value: unknown): Scope[] {
   return [...out];
 }
 
-function parseSessionKind(value: unknown): SessionKind {
-  if (typeof value !== 'string' || !(SESSION_KINDS as readonly string[]).includes(value)) deny();
+function parseSessionKind(value: unknown, standalone: boolean): SessionKind {
+  if (typeof value !== 'string' || !(standalone ? STANDALONE_KINDS : EXTERNAL_KINDS).has(value)) deny();
   return value as SessionKind;
 }
 
@@ -128,7 +158,7 @@ async function verifyJwt(token: string, config: TokenConfig, audience: string, n
     return deny();
   }
   if (signature.length !== 64) deny();
-  const key = await getIssuerKey(config, kid, nowMs);
+  const key = standaloneIssuer(config) ? await standaloneVerifyKey(config, kid) : await getIssuerKey(config, kid, nowMs);
   if (!key) deny();
   const ok = await crypto.subtle.verify({ name: 'ECDSA', hash: 'SHA-256' }, key, signature, utf8Encode(`${headerPart}.${payloadPart}`));
   if (!ok) deny();
@@ -160,7 +190,8 @@ export async function verifyToken(token: string, config: TokenConfig, nowMs = Da
   } catch {
     deny();
   }
-  return {
+  const kind = parseSessionKind(claims['session_kind'], standaloneIssuer(config));
+  const verified: VerifiedClaims = {
     sub: boundedString(claims['sub']),
     sid: boundedString(claims['sid']),
     did,
@@ -168,8 +199,16 @@ export async function verifyToken(token: string, config: TokenConfig, nowMs = Da
     iat,
     exp,
     scope: parseScope(claims['scope']),
-    kind: parseSessionKind(claims['session_kind']),
+    kind,
   };
+  // An `owner_key` token must say whether it may take the recovery-identity path (spec
+  // §9.9); a missing or non-boolean claim is refused. Other kinds ignore the claim.
+  if (kind === 'owner_key') {
+    const flag = claims['recovery_identity'];
+    if (typeof flag !== 'boolean') deny();
+    if (flag) verified.recoveryIdentity = true;
+  }
+  return verified;
 }
 
 /** Claims of a verified MCP access token (spec §9.8). It has no `did` and no `session_kind`. */

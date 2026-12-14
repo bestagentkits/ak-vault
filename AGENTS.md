@@ -64,12 +64,16 @@ Node 22+ and pnpm (version pinned in `package.json`) are required.
   [ADR 0006](./docs/adr/0006-remote-access-approvals.md)), and the `leases` routes
   (a non-member sandbox's lease identity on its four routes, a human `owner`/`editor`
   device for list, get, grant and revoke, behind `VAULT_LEASES_ENABLED`,
-  [ADR 0007](./docs/adr/0007-sandbox-secret-leases.md)), and the `invitations` routes
-  (a human `owner` device for create, list, get, cancel, offer and accept, the `browser`
-  session list and read only; an invitee's `email_otp` device outside the vault for its
-  join, reveal and the offer and `invite_accept` of its own join, behind
-  `VAULT_INVITATIONS_ENABLED`, [ADR 0003](./docs/adr/0003-owner-signed-member-invitations.md))
-  are the only new routes, each with the auth REVIEW.md lists;
+  [ADR 0007](./docs/adr/0007-sandbox-secret-leases.md)), the standalone issuer
+  routes `/v1/issuer/{bootstrap,enrolments,revocations,keys,token}` and
+  `/.well-known/jwks.json` (self-hosted deployments only, behind
+  `VAULT_ISSUER_MODE`, [ADR 0008](./docs/adr/0008-self-hosted-vault.md)), and the
+  `invitations` routes (a human `owner` device for create, list, get, cancel, offer and
+  accept, the `browser` session list and read only; an invitee's `email_otp` device
+  outside the vault for its join, reveal and the offer and `invite_accept` of its own join,
+  behind `VAULT_INVITATIONS_ENABLED`,
+  [ADR 0003](./docs/adr/0003-owner-signed-member-invitations.md)) are the only new routes,
+  each with the auth REVIEW.md lists;
   plaintext may transit Worker memory only as ADR 0002 D7 describes and is never
   logged, stored or put in an error. Nothing else widens.
 - Never commit `.env`, `.dev.vars`, tokens, keys, account identifiers or personal

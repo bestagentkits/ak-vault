@@ -50,6 +50,7 @@ export default defineConfig({
           TEST_DEPLOYED_LEASES: JSON.stringify(pick('VAULT_LEASES_ENABLED')),
           TEST_DEPLOYED_INVITATIONS: JSON.stringify(pick('VAULT_INVITATIONS_ENABLED')),
           TEST_DEPLOYED_REFUSE_LEGACY_ROLE_SET: JSON.stringify(pick('VAULT_REFUSE_LEGACY_ROLE_SET')),
+          TEST_DEPLOYED_ISSUER_MODE: JSON.stringify(pick('VAULT_ISSUER_MODE')),
           TEST_DEPLOYED_ISSUERS: JSON.stringify({ issuer: pick('VAULT_ISSUER'), jwksUrl: pick('VAULT_JWKS_URL'), inlineJwks: pick('VAULT_JWKS_JSON') }),
           REVOCATION_WEBHOOK_SECRET: 'test-only-webhook-secret-0123456789abcdef',
         },

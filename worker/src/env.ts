@@ -68,20 +68,42 @@ export interface Env {
    * default: the route then answers 404. Set only for a restore, then delete.
    */
   VAULT_OPERATOR_SECRET?: string;
+  /**
+   * Issuer mode (ADR 0008, spec §9.9): exactly "standalone" makes this Worker its own
+   * token issuer (issuer routes, `/.well-known/jwks.json`, `owner_key` sessions); anything
+   * else, or unset, is external mode and those routes answer 404. Unset in every
+   * AgentKit environment; only self-hosters set it.
+   */
+  VAULT_ISSUER_MODE?: string;
+  /** Standalone mode: P-256 private JWK that signs vault tokens (secret, never in config). */
+  VAULT_ISSUER_SIGNING_KEY?: string;
+  /** Standalone mode: the previous signing key, still trusted for verification during a rotation overlap (secret). */
+  VAULT_ISSUER_SIGNING_KEY_PREVIOUS?: string;
+  /** Standalone mode: one-time bootstrap secret (at least 43 characters; secret, delete after use). */
+  VAULT_BOOTSTRAP_SECRET?: string;
 }
 
-/** Whether the remote-access routes serve (fail closed: anything but "true" is off). */
-export function remoteAccessEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED'>): boolean {
-  return env.VAULT_REMOTE_ACCESS_ENABLED === 'true';
+/** Whether this Worker is its own token issuer (fail closed: anything but exactly "standalone" is external mode). */
+export function standaloneIssuer(env: Pick<Env, 'VAULT_ISSUER_MODE'>): boolean {
+  return env.VAULT_ISSUER_MODE === 'standalone';
+}
+
+/**
+ * Whether the remote-access routes serve (fail closed: anything but "true" is off).
+ * Standalone issuer mode ignores the flag: those routes need an OAuth authorization
+ * server, which a standalone Worker is not (ADR 0008 D3).
+ */
+export function remoteAccessEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_ISSUER_MODE'>): boolean {
+  return env.VAULT_REMOTE_ACCESS_ENABLED === 'true' && !standaloneIssuer(env);
 }
 
 /** Whether the device-sealed input requests serve: remote access on and the input flag exactly "true" (fail closed). */
-export function inputRequestsEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_INPUT_REQUESTS_ENABLED'>): boolean {
+export function inputRequestsEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_ISSUER_MODE' | 'VAULT_INPUT_REQUESTS_ENABLED'>): boolean {
   return remoteAccessEnabled(env) && env.VAULT_INPUT_REQUESTS_ENABLED === 'true';
 }
 
 /** Whether the sandbox lease routes serve: remote access on and the lease flag exactly "true" (fail closed). */
-export function leasesEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_LEASES_ENABLED'>): boolean {
+export function leasesEnabled(env: Pick<Env, 'VAULT_REMOTE_ACCESS_ENABLED' | 'VAULT_ISSUER_MODE' | 'VAULT_LEASES_ENABLED'>): boolean {
   return remoteAccessEnabled(env) && env.VAULT_LEASES_ENABLED === 'true';
 }
 
