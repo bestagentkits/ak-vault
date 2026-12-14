@@ -573,6 +573,11 @@ describe('standalone issuer: owner_key recovery rights', () => {
     const enrolledBundle = await fx.get(enrolled, '/recovery', { token: await tokenFor(d, enrolledKey), env: d.env, headers: enrolledHeader });
     expect(enrolledBundle.status).toBe(403);
     expect((await fx.get(enrolled, '/membership', { token: await tokenFor(d, enrolledKey), env: d.env, headers: enrolledHeader })).status).toBe(403);
+    // Nor recovery enrollment: a recovery-signed device_add from that key is refused.
+    const recoverer = { id: fx.state.recovery_author, secret: fx.recovery.secretKey };
+    const attempt = fx.enrollEvent(enrolled, [1], recoverer);
+    const enrolledAppend = await fx.append(attempt.event, attempt.wraps, enrolled, { token: await tokenFor(d, enrolledKey), env: d.env, headers: enrolledHeader });
+    expect(enrolledAppend.status).toBe(403);
 
     // The person lost every device: a bootstrap reset enrols a fresh key, which may.
     const fresh = createDevice(sub, 'owner');

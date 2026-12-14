@@ -98,8 +98,9 @@ const POLICY: Record<Exclude<VaultOp, 'genesis' | 'membership.post' | LeaseIdent
 
 /**
  * Ops a `browser` (dashboard) session may never call, whatever its device's role
- * (spec §9 item 1, ADR 0002 D1). The recovery-identity reads are refused to every
- * non-`email_otp` session by `requireHumanSession`; the relay refuses `browser`
+ * (spec §9 item 1, ADR 0002 D1). The recovery-identity reads are refused by
+ * `requireHumanSession` to every session other than `email_otp` and a standalone
+ * `owner_key` session whose token carries `recovery_identity: true`; the relay refuses `browser`
  * at its upgrade.
  */
 const BROWSER_REFUSED: ReadonlySet<VaultOp> = new Set<VaultOp>(['genesis', 'membership.post', 'recovery.get', 'recovery.put', 'sealkey.put', 'sealed.get', 'sealed.ack', 'approval.post', 'approval.cancel']);

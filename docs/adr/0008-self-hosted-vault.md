@@ -136,7 +136,9 @@ OAuth authorization server.
      enrolment; the bootstrap path can also revoke every enrolment at once (a new
      bootstrap secret resets the registry to the new key). A revoked key cannot mint, so
      its access ends within 120 s. Revocation cascades to every key the revoked key
-     enrolled, transitively, and an owner-signed list request shows every enrolled key.
+     enrolled, transitively, and an owner-signed list request shows every enrolled key
+     (implementation decision, see
+     [implementation decisions](#implementation-decisions-2026-12-14)).
      Removing a device from a vault's membership keeps working as today, independently
      of the issuer.
    - **Recovery.** A person who loses every device sets a new bootstrap secret (they
@@ -149,7 +151,9 @@ OAuth authorization server.
      [implementation decisions](#implementation-decisions-2026-12-14)).
    - **New routes**, all under the standalone flag: `POST /v1/issuer/bootstrap`,
      `POST /v1/issuer/token`, `POST /v1/issuer/enrolments`,
-     `POST /v1/issuer/revocations`, `POST /v1/issuer/keys`, `GET /.well-known/jwks.json`. They widen the REVIEW.md
+     `POST /v1/issuer/revocations`, `POST /v1/issuer/keys` (implementation decision, see
+     [implementation decisions](#implementation-decisions-2026-12-14)),
+     `GET /.well-known/jwks.json`. They widen the REVIEW.md
      endpoint row and need the same review as any new authentication route.
 4. **D4: What stays identical in both modes.**
    - **Zero knowledge.** The Worker still stores only ciphertext and the metadata
