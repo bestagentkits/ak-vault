@@ -1832,7 +1832,10 @@ devices that honor it, not what a vault member can decrypt (§3).
    fetched only from the configured `https://` URL and a redirect is never followed:
    any `3xx` answer is a load failure, whatever its target. If the JWKS
    cannot be loaded the server fails closed (`503`) and backs off for 30 s before
-   fetching again; it never serves expired keys.
+   fetching again; it never serves expired keys. A deployment may instead configure
+   its issuer's public keys inline (ADR 0008): the server then fetches nothing and an
+   unknown `kid` triggers no refetch, and inline keys that cannot be parsed fail closed
+   (`503`) the same way. The redirect, backoff and TTL rules apply to the URL source.
 2. `AKV-Auth-Proof: <b64(cjson(proof))>.<b64(sig)>`, proof =
    `{"htm","htu","ts","jti","ath","bh"}` (`ath`/`bh` = b64 sha256 of token / body),
    signed with context `akv1/proof` by the device whose `device_id == did`. Valid for
@@ -2776,6 +2779,10 @@ under an earlier revision does not verify and is reset rather than migrated.
   invalid cases, and `profile.json` `text_rules`, a table of every forbidden code point
   and the allowed code points beside each range that both suites run through the
   profile and approval subject validators; existing cases are unchanged.
+- **2026-12 (issue #236):** §9 item 1 now says a deployment may configure its issuer's
+  public keys inline instead of fetching them from a URL (ADR 0008, self-hosting); the
+  redirect, backoff and TTL rules apply to the URL source. No wire body or vector
+  changes.
 - **2026-12 (issue #236):** standalone issuer mode for self-hosted deployments, additive
   and off unless `VAULT_ISSUER_MODE` is `standalone` (§9.9): bootstrap, enrolment,
   revocation and token-request documents under the contexts `akv1/issuer-bootstrap`,

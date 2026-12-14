@@ -127,3 +127,30 @@ describe('JWKS redirects', () => {
     expect(await getIssuerKey(ENV, 'k1', 6_000_000)).toBeDefined();
   });
 });
+
+describe('inline JWKS', () => {
+  async function publicJwk(kid: string): Promise<Record<string, unknown>> {
+    const pair = await crypto.subtle.generateKey({ name: 'ECDSA', namedCurve: 'P-256' }, true, ['sign', 'verify']);
+    const jwk = (await crypto.subtle.exportKey('jwk', (pair as CryptoKeyPair).publicKey)) as JsonWebKey;
+    return { kty: 'EC', crv: 'P-256', x: jwk.x, y: jwk.y, kid, alg: 'ES256', use: 'sig' };
+  }
+
+  it('reads an escaped JSON string and a parsed object (a Wrangler vars object) the same way, without fetching', async () => {
+    clearJwksCache();
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    const jwks = { keys: [await publicJwk('k-inline')] };
+    const t0 = 3_000_000;
+    expect(await getIssuerKey({ VAULT_JWKS_JSON: JSON.stringify(jwks), VAULT_JWKS_URL: ENV.VAULT_JWKS_URL }, 'k-inline', t0)).toBeDefined();
+    clearJwksCache();
+    expect(await getIssuerKey({ VAULT_JWKS_JSON: jwks, VAULT_JWKS_URL: ENV.VAULT_JWKS_URL }, 'k-inline', t0)).toBeDefined();
+    expect(await getIssuerKey({ VAULT_JWKS_JSON: jwks }, 'k-other', t0 + 1)).toBeUndefined();
+    expect(fetchSpy).not.toHaveBeenCalled();
+  });
+
+  it('fails closed on an object without a keys array and on malformed JSON text', async () => {
+    clearJwksCache();
+    await expectUnavailable(getIssuerKey({ VAULT_JWKS_JSON: { kty: 'EC' } }, 'k1', 4_000_000));
+    clearJwksCache();
+    await expectUnavailable(getIssuerKey({ VAULT_JWKS_JSON: '[object Object]' }, 'k1', 4_000_000));
+  });
+});

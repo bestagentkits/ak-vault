@@ -16,7 +16,7 @@ import { MCP_SCOPES, b64decode, b64decodeLength, utf8Decode, utf8Encode, type Mc
 import { inputResource, mcpResource, standaloneIssuer } from '../env.js';
 import { ApiError } from '../http/errors.js';
 import { LIMITS } from '../limits.js';
-import { getIssuerKey } from './jwks.js';
+import { getIssuerKey, type InlineJwks } from './jwks.js';
 import { standaloneVerifyKey } from './standalone-issuer-keys.js';
 
 export const SCOPES = ['vault:read', 'vault:write'] as const;
@@ -58,7 +58,7 @@ export interface VerifiedClaims {
 export interface TokenConfig {
   VAULT_ISSUER: string;
   VAULT_AUDIENCE: string;
-  VAULT_JWKS_JSON?: string;
+  VAULT_JWKS_JSON?: InlineJwks;
   VAULT_JWKS_URL?: string;
   /** "standalone": keys come from the Worker's own signing keys, never the JWKS settings (spec §9.9). */
   VAULT_ISSUER_MODE?: string;
