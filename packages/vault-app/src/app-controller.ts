@@ -25,6 +25,7 @@ import { createAkvClient, isVaultApiError, type AkvClient } from './sync/akv-cli
 import { acceptOffer, DEFAULT_DEVICE_LABEL, DEFAULT_JOIN_FORM, enrollmentStopped, joinCodeFor, MAX_ENROLL_ATTEMPTS, newJoinNonce, revealCodeFor, sanitizeLabel } from './sync/enroll.js';
 import { buildItemHistory, type ItemHistory } from './sync/history.js';
 import { buildMembershipView, roleCanWrite, type MembershipView } from './sync/membership-view.js';
+import { fetchInvitations, fetchInvitationsPublished, verifyInvitations, type InvitationsPanel } from './sync/invitations.js';
 import { openRecord, pullVault, type ItemView, type VaultSnapshot } from './sync/vault-sync.js';
 import { appendRotationAudit, type RotationAuditAction } from './sync/audit.js';
 import { deleteItem, findByName, requestTarget, restoreRevision, resolveConflicts, rotateValue, setItem, updateRotation, type RotationPatch } from './sync/write-ops.js';
@@ -125,7 +126,7 @@ export type Screen =
   | { kind: 'join'; form: JoinForm; joinCode: string | null; deviceId: string; notice: Notice | null }
   /** `reveal` is the `akr2-` code to give the owner device (committed form only). */
   | { kind: 'approve'; form: JoinForm; sas: string; reveal: string | null; deviceId: string; notice: Notice | null }
-  | { kind: 'vault'; items: ItemView[]; matches: string[] | null; unreadable: number; hidden: number; rekeyRequired: boolean; canWrite: boolean; membership: MembershipView; nowMs: number; deviceId: string; notice: Notice | null; busy: boolean; approvals: string[] }
+  | { kind: 'vault'; items: ItemView[]; matches: string[] | null; unreadable: number; hidden: number; rekeyRequired: boolean; canWrite: boolean; membership: MembershipView; invitations: InvitationsPanel | null; nowMs: number; deviceId: string; notice: Notice | null; busy: boolean; approvals: string[] }
   | { kind: 'history'; history: ItemHistory; canWrite: boolean; deviceId: string; notice: Notice | null; busy: boolean }
   | { kind: 'write'; deviceId: string; request: WriteRequestView | null; open: boolean; busy: boolean; retry: boolean; receipt: string | null; notice: Notice | null }
   | { kind: 'approval'; deviceId: string; request: ApprovalView | null; open: boolean; busy: boolean; retry: boolean; notice: Notice | null }
@@ -191,6 +192,8 @@ export class AppController {
   private approvalReq: { link: ApprovalLink; opened: OpenedApproval | null } | null = null;
   /** Request IDs of the account's pending approvals in this vault, from the last pull. */
   private pendingApprovals: string[] = [];
+  /** The verified, read-only invitation list from the last pull; null hides the section. */
+  private invitations: InvitationsPanel | null = null;
   private readonly now: () => number;
   /** `deps.fetchFn` plus a note of the vault origin's clock, read from its `Date` header. */
   private readonly fetchFn: typeof fetch;
@@ -341,6 +344,7 @@ export class AppController {
     this.approvalLink = null;
     this.approvalReq = null;
     this.pendingApprovals = [];
+    this.invitations = null;
     if (session && this.config && this.as) await revokeSession(session, { config: this.config, as: this.as, fetchFn: this.fetchFn, keepalive });
   }
 
@@ -594,6 +598,8 @@ export class AppController {
         return;
       }
       this.pendingApprovals = await this.loadPendingApprovals();
+      this.invitations = await this.loadInvitations();
+      if (!this.sameDevice(device)) return;
       this.showVault(notice, null);
     } catch (err) {
       // Locked, signed out or replaced while the pull was in flight: that state stands, not this pull's error.
@@ -646,7 +652,7 @@ export class AppController {
     const membership = buildMembershipView(s.state, s.self.device_id, new Map(s.items.map((i) => [i.itemId, i.name])));
     this.show({
       kind: 'vault', items: s.items, matches, unreadable: s.unreadable, hidden: s.hidden, rekeyRequired: s.state.rekey_required,
-      canWrite: roleCanWrite(membership.selfRole), membership, nowMs: this.now(), deviceId: s.self.device_id, notice, busy,
+      canWrite: roleCanWrite(membership.selfRole), membership, invitations: this.invitations, nowMs: this.now(), deviceId: s.self.device_id, notice, busy,
       approvals: this.pendingApprovals,
     });
   }
@@ -895,6 +901,25 @@ export class AppController {
       return (await listPendingApprovals(client, snapshot.vaultId)).map((l) => l.requestId);
     } catch {
       return [];
+    }
+  }
+
+  /**
+   * The vault's invitations, read-only (ADR 0003 D9). Hidden (null) when the deployment does
+   * not publish the invitation limits or the vault is not shared; an editor or reader device
+   * sees only that owners handle them. Every document is verified here and the state derived
+   * here; the Worker's own state is never shown as the state.
+   */
+  private async loadInvitations(): Promise<InvitationsPanel | null> {
+    const { client, snapshot } = this;
+    if (!client || !snapshot || snapshot.state.vault_kind !== 'shared') return null;
+    if (!(await fetchInvitationsPublished(this.fetchFn, this.deps.origin))) return null;
+    if (snapshot.self.kind !== 'human' || snapshot.self.role !== 'owner') return { kind: 'owners_only' };
+    try {
+      const raw = await fetchInvitations(client, snapshot.vaultId);
+      return { kind: 'list', entries: verifyInvitations(raw, snapshot.state, snapshot.events, this.now()) };
+    } catch {
+      return { kind: 'error' };
     }
   }
 

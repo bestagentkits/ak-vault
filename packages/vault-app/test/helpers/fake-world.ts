@@ -156,6 +156,8 @@ export class FakeWorld {
   private grants = 0;
   /** Runs once, just before the next change-log read is served (membership changing between two reads). */
   beforeNextChanges: (() => void) | null = null;
+  /** Invitation list entries served to owner devices; null means the deployment does not serve invitations. */
+  invitations: unknown[] | null = null;
   /** Knobs for hostile-server tests. */
   readonly hostile = {
     /** Account the next app token is issued for. */
@@ -569,6 +571,10 @@ export class FakeWorld {
     if (url.pathname === '/app/config.json') {
       return json(200, { v: 1, issuer: ISSUER, client_id: CLIENT_ID, redirect_uri: REDIRECT, resource: RESOURCE, scope: 'vault-app:session' });
     }
+    if (url.pathname === '/v1/meta' && method === 'GET') {
+      // Invitation limits are published only where the routes serve (spec §10).
+      return json(200, { version: 'test', limits: { rate_requests_per_window: 600, ...(this.invitations ? { invitations_open_per_vault: 16, invitations_retained_per_vault: 64 } : {}) } });
+    }
     return this.routeVault(url, method, body, headers);
   }
 
@@ -727,6 +733,13 @@ export class FakeWorld {
         .filter(([, t]) => tags.some((tag, i) => tag === t.tag && epochs[i] === t.key_epoch))
         .map(([item_id, t]) => ({ item_id, revision: this.itemStates.get(item_id)!.revision, key_epoch: t.key_epoch, tag: t.tag }));
       return json(200, { hits });
+    }
+    if (coll === 'invitations') {
+      if (this.invitations === null) return apiError(404, 'not_found');
+      // Owner devices only (editors and readers see nothing); the browser session may only read.
+      if (device.role !== 'owner' || device.kind !== 'human') return apiError(403, 'forbidden');
+      if (method !== 'GET' || parts.length !== 5 || url.searchParams.get('state') !== 'all') return apiError(403, 'forbidden');
+      return json(200, { invitations: this.invitations });
     }
     if (coll === 'approval-requests') return this.routeApproval(parts, url, method, body, headers, who.sub, who.did);
     if (coll === 'write-requests' && parts[5]) {

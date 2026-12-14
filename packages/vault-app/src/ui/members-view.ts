@@ -8,7 +8,9 @@
  * the vault key does not revoke provider keys a removed member already saw.
  */
 import type { Capability, CapabilityId, CapabilityReason, MembershipView, MemberView } from '../sync/membership-view.js';
+import type { InvitationsPanel } from '../sync/invitations.js';
 import { h, type Child } from './dom.js';
+import { invitationsSection } from './invitations-view.js';
 
 const CAPABILITY_LABEL: Record<CapabilityId, string> = {
   read_metadata: 'List and search item names and metadata',
@@ -88,7 +90,7 @@ function keyStateSection(m: MembershipView): HTMLElement {
   return h('section', { 'aria-labelledby': 'h-keys' }, [h('h3', { id: 'h-keys' }, ['Keys and rotation']), ...lines]);
 }
 
-export function membersScreen(m: MembershipView): HTMLElement {
+export function membersScreen(m: MembershipView, invitations: InvitationsPanel | null = null): HTMLElement {
   return h('div', { 'data-testid': 'members-screen' }, [
     h('h2', {}, ['Members and access']),
     h('p', {}, [
@@ -103,7 +105,7 @@ export function membersScreen(m: MembershipView): HTMLElement {
       ])
       : null,
     keyStateSection(m),
-    h('section', { 'aria-labelledby': 'h-invites' }, [
+    invitations ? invitationsSection(invitations) : h('section', { 'aria-labelledby': 'h-invites' }, [
       h('h3', { id: 'h-invites' }, ['Invitations']),
       h('p', { 'data-testid': 'invitations' }, [
         m.vaultKind === 'shared'

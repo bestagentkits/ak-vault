@@ -97,6 +97,8 @@ export interface VaultSnapshot {
   vaultId: string;
   self: DeviceRecord;
   state: MembershipState;
+  /** The verified membership chain, parsed (public: devices, roles, signatures). */
+  events: readonly MembershipEvent[];
   /** Vault keys by epoch, in memory only. */
   vaultKeys: Map<number, Uint8Array>;
   itemStates: Map<string, ItemState>;
@@ -564,7 +566,7 @@ function finishPull(enrollment: Enrollment, state: MembershipState, events: read
   const self = state.devices.find((d) => d.device_id === selfId)!;
   return {
     snapshot: {
-      vaultId: enrollment.vaultId, self, state, vaultKeys,
+      vaultId: enrollment.vaultId, self, state, events, vaultKeys,
       itemStates: replay.itemStates, heads: replay.heads, log: replay.log, profiles: replay.profiles, items: replay.items, unreadable: replay.unreadable, hidden: replay.hidden, witnessed, replay: replay.replay,
     },
     enrollment: { ...enrollment, confirmed: true, witnessed },
