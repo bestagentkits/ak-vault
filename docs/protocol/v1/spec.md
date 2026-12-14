@@ -1761,6 +1761,64 @@ stderr naming the quota and that the device's reads are no longer recorded) and
 SHOULD suggest replacing the device, which starts a new quota. A client never retries
 a `quota_exceeded` append.
 
+**Pruning.** The stream holds at most `audit_entries_per_vault` (§10) entries at once,
+counted from its base. A client SHOULD warn its user when the stored entries (head
+`seq` + 1 minus the base `seq`) reach 90% of that limit, naming the limit and the
+prune below; past it every append is `403 quota_exceeded` and the cloud mirror of
+the audit stops for the vault (local audit and secret sync continue). The Worker
+never deletes audit entries on its own. Only an owner device frees room, and only
+below one of its own audit checkpoints:
+
+```
+POST /v1/vaults/{vid}/audit-prune   {"prune": prune}
+prune = {"v":1,"vault_id","seq","head","prev","author","ts","sig"}
+        sig = Ed25519(author device key, "akv1/audit-prune", prune without sig)
+```
+
+`seq` (at least 1) and `head` are those of the audit checkpoint the Worker stores for
+`author` (the Worker keeps the latest one per device), and `prev` is the hash of entry `seq - 1`. The Worker
+refuses, fail closed: a caller that is not a current human `owner` device, a session
+other than `email_otp` or `api_key_device` (a `browser` or `machine` session, before its
+proof is consumed), or a token without `vault:write` (`403 forbidden`); an `author`
+other than the caller, no stored audit checkpoint of the caller, or one whose `seq` or
+`head` differs from the prune (`403 forbidden`); a bad signature
+(`invalid_signature`); a `seq` at or below the current base, another vault, or a
+malformed prune (`bad_request`); a `head` or `prev` that is not the stored hash at
+`seq` or `seq - 1` (`409 rollback`). It then deletes the entries below `seq`, keeps the
+pair `{"checkpoint","prune"}` as the **stream base**, and answers
+`201 {"base","head"}`. Entries a prune deletes still count toward their appender's
+`machine_audit_entries_per_device`, which stays a lifetime quota. An audit checkpoint
+below the base is `bad_request`. Nonce uniqueness is checked over the stored entries.
+
+`GET …/audit` returns `"base"`: the stream base, or `null` when the stream was never
+pruned; with a base, a `cursor` below it starts at it, and `checkpoints` holds only the
+stored audit checkpoints at or above the base. A reader ignores any served audit
+checkpoint below the base: it is not compared and never a reason to refuse. A reader that receives a base
+verifies it before any entry (`verifyAuditBase`; vectors: `audit.json` `prune`): both
+documents name this vault, the same `author`, `seq` and `head`, and verify under the
+author's key with their contexts (`akv1/audit-checkpoint`, `akv1/audit-prune`); the
+author MUST be a current human `owner` device, or a removed device whose latest
+removal in the membership state (§4) records a human `owner`, in which case the entry
+at `seq` MUST be at a key epoch no higher than the one that removal records, so a
+removed owner's key can never hide history written at a later key epoch, that is,
+after the rekey that follows its removal. Entries appended between its removal and
+that rekey are still at the epoch it held, and a removed owner's key with a colluding
+server can hide them. Anything else
+is refused: a non-owner author, or a prune whose checkpoint has another author, is
+`forbidden`; a prune that matches no signed checkpoint is `bad_request`. The reader
+then verifies the chain from the base (`verifyAuditChain` option `base`): the first
+entry served is entry `seq`, its hash MUST equal `head` (`rollback` otherwise, an
+empty chain included), its AAD `prev` is the signed `prev`, and every later rule above
+applies unchanged at the absolute `seq`. A witnessed audit checkpoint below the base is
+covered by the owner's signed checkpoint and is not compared; one at or above it is.
+The history below the base survives only in each device's local
+audit. A client MUST support verifying from a base before any owner prunes: an
+earlier reader that does not know the base refuses the pruned stream (its first entry
+is not at `seq` 0). Demoting the account whose device authored the current base makes
+readers refuse it, so an owner prunes again from another owner device first.
+After a prune the pruning device SHOULD append an `audit_pruned` event (§7.1) naming the
+base.
+
 ### 7.1 Event plaintext
 
 The plaintext of an entry is the canonical JSON of one event object. Every writer
@@ -1795,6 +1853,7 @@ listed field is required unless marked optional):
 | `sealed_applied` | `sealed_id`, `client_id`, `item_id` (optional: absent for a write kept local) |
 | `sealed_refused` | `sealed_id`, `client_id` |
 | `mcp_call` | `client_id`, `tool`, `outcome` |
+| `audit_pruned` | `seq`, `head` |
 
 Field formats: `item_id`, `subject_device_id` and `sealed_id` are opaque IDs (§2);
 `revision` is a safe integer `>= 1`; `field` is one of the profile keys (§5.1);
@@ -1809,6 +1868,8 @@ protocol constant (`MAX_AUDIT_SUBJECT_DEVICES`), not a server limit: it covers
 `outcome` is `ok`, `started` (recorded before the call ran, which did not finish),
 `duplicate`, `guard_incomplete`, or one of the relay error codes `denied`,
 `pending_approval`, `not_found`, `invalid_args`, `conflict`, `unsupported`, `internal`.
+In `audit_pruned`, `seq` is a safe integer `>= 1` and `head` the b64 hash of 32 bytes:
+the stream base the acting owner device pruned to (§7, "Pruning").
 
 `secret_read` records that the acting device decrypted the value of item `item_id` at
 `revision` (for a `run`, an export or a reveal); it names neither the secret nor the
@@ -2046,7 +2107,8 @@ devices that honor it, not what a vault member can decrypt (§3).
    whatever its role, is an audit append (`POST …/audit` with entries only, under a
    `vault:write` token), so it can record its reads; §7 gives its limits (current key
    epoch, no checkpoint, `machine_audit_entries_per_device`), and the Worker attests
-   the appending device of every entry. Scope never grants cross-vault access. The
+   the appending device of every entry. Only a human `owner` device, in an `email_otp` or
+   `api_key_device` session, may prune the audit stream (`POST …/audit-prune`, §7). Scope never grants cross-vault access. The
    only requests from a device outside membership are the recovery bundle fetch, the
    read-only membership fetch (§3.5) and the recovery-signed `device_add` that
    enrolls it, only for an `email_otp` session, the four lease-identity routes of a
@@ -2578,9 +2640,11 @@ are exempt (still bounded by `membership_events_per_vault` x `wraps_per_request`
 The last `membership_events_per_vault` slot is kept for a `rekey` that clears
 `rekey_required`.
 
-Audit appends are bounded by `audit_entries_per_vault` per vault and, for a `machine`
-device, by `machine_audit_entries_per_device` attested entries over the vault's life
-(§7); exceeding either is `403 quota_exceeded`.
+Audit appends are bounded by `audit_entries_per_vault` entries stored per vault,
+counted from the stream base (§7, "Pruning"), and, for a `machine`
+device, by `machine_audit_entries_per_device` attested entries over the vault's life,
+pruned ones included (§7); exceeding either is `403 quota_exceeded`. Only an owner's
+prune frees room in the vault count.
 
 An account may create at most `vaults_per_account` vaults: a genesis (`PUT
 /v1/vaults/{vid}`) whose `owner_account` already owns that many is refused with
@@ -2934,6 +2998,19 @@ under an earlier revision does not verify and is reset rather than migrated.
   invalid cases, and `profile.json` `text_rules`, a table of every forbidden code point
   and the allowed code points beside each range that both suites run through the
   profile and approval subject validators; existing cases are unchanged.
+- **2026-12 (issue #37):** owner audit prune, a wire change for readers. A human `owner`
+  device in an `email_otp` or `api_key_device` session may prune the audit stream below
+  its own stored audit checkpoint with a prune document signed under the new context
+  `akv1/audit-prune` (`POST /v1/vaults/{vid}/audit-prune`); the Worker deletes the
+  entries below it and `GET …/audit` serves the stream base `{checkpoint, prune}`
+  (`null` until a prune) and only the audit checkpoints at or above it. Readers verify the base and then the chain from it (§7,
+  "Pruning"); a reader released before this revision refuses a pruned stream, so
+  clients support the base before any owner prunes. `audit_entries_per_vault` counts
+  from the base; `machine_audit_entries_per_device` stays a lifetime count. New
+  defined event type `audit_pruned` (`seq`, `head`) in §7.1. Clients SHOULD warn at
+  90% of `audit_entries_per_vault`. Vectors: `audit.json` `prune` (valid and invalid
+  bases, chains verified from a base, refusals) and the `audit_pruned` cases under
+  `events`; existing cases are unchanged.
 - **2026-12 (issue #127):** member invitations, additive: owner-signed invitation,
   offer, `invite_accept` and cancellation documents beside the chain, the `aki1-` code,
   the committed join and its reveal, and the inviter's attempt and wrong-SAS counts

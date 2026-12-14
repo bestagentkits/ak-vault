@@ -39,6 +39,12 @@ export const VAULT_SCHEMA = `
   -- applyVaultSchema, after the column is added to a table that predates it.
   CREATE TABLE IF NOT EXISTS audit_entries (seq INTEGER PRIMARY KEY, hash TEXT NOT NULL, nonce TEXT NOT NULL UNIQUE, entry_json TEXT NOT NULL, device_id TEXT);
   CREATE TABLE IF NOT EXISTS audit_checkpoints (author TEXT PRIMARY KEY, seq INTEGER NOT NULL, checkpoint_json TEXT NOT NULL);
+  -- Stream base after an owner prune (spec §7, "Pruning"): the pruner's audit checkpoint at seq and its
+  -- signed prune document. Entries below seq were deleted; absent, the stream starts at entry 0.
+  CREATE TABLE IF NOT EXISTS audit_base (id INTEGER PRIMARY KEY CHECK (id = 1), seq INTEGER NOT NULL, checkpoint_json TEXT NOT NULL, prune_json TEXT NOT NULL);
+  -- Attested entries a prune deleted, per appending device, so machine_audit_entries_per_device stays a
+  -- lifetime quota after a prune.
+  CREATE TABLE IF NOT EXISTS audit_pruned_counts (device_id TEXT PRIMARY KEY, n INTEGER NOT NULL);
   CREATE TABLE IF NOT EXISTS recovery_blob (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL, bundle TEXT NOT NULL);
   -- key_hash = sha256(device_id || "\\n" || Idempotency-Key); the raw key is never stored.
   CREATE TABLE IF NOT EXISTS idempotency (

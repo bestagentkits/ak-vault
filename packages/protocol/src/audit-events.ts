@@ -8,7 +8,7 @@ import { fail } from './errors.js';
 import { MAX_ACCOUNT_LENGTH, ROLES } from './membership-types.js';
 import { PROFILE_KEYS } from './profile.js';
 import { RELAY_TOOLS } from './relay-frames.js';
-import { asEnum, asId, asInt, asObject, asPrintableAscii, asString, exactKeys, type Obj } from './validate.js';
+import { asB64, asEnum, asId, asInt, asObject, asPrintableAscii, asString, exactKeys, type Obj } from './validate.js';
 
 /** Outcome codes of an `mcp_call` event (spec §7.1). */
 export const AUDIT_MCP_OUTCOMES = [
@@ -72,6 +72,7 @@ const AUDIT_EVENT_SCHEMAS: Record<string, TypeSchema> = {
   profile_provenance_invalid: { required: { ...ITEM_FIELDS, field: (v, what) => asEnum(v, PROFILE_KEYS, what) } },
   sealed_applied: { required: { sealed_id: asId, client_id: clientId }, optional: { item_id: asId } },
   sealed_refused: { required: { sealed_id: asId, client_id: clientId } },
+  audit_pruned: { required: { seq: (v, what) => asInt(v, what, 1), head: (v, what) => asB64(v, what, 32) } },
   mcp_call: { required: { client_id: clientId, tool: (v, what) => asEnum(v, RELAY_TOOLS, what), outcome: (v, what) => asEnum(v, AUDIT_MCP_OUTCOMES, what) } },
 };
 

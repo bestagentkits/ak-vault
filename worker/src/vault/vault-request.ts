@@ -17,6 +17,8 @@ export const VAULT_OPS = [
   'checkpoints.post',
   'audit.get',
   'audit.post',
+  // Owner prune of the audit stream below its own stored checkpoint (spec §7, "Pruning").
+  'audit.prune',
   'recovery.get',
   'recovery.put',
   // Remote access (spec §9.6), routed only where it is enabled.
@@ -87,6 +89,7 @@ const MUTATIONS: ReadonlySet<VaultOp> = new Set<VaultOp>([
   'lease.fetch',
   'lease.grant',
   'lease.revoke',
+  'audit.prune',
   'invite.create',
   'invite.cancel',
   'invite.offer',

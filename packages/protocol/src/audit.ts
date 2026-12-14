@@ -93,6 +93,25 @@ export interface VerifyAuditOptions {
   minKeyEpoch?: number;
   /** Witnessed audit checkpoint (already signature-verified). */
   witnessed?: AuditHead;
+  /**
+   * Stream base after an owner prune (`verifyAuditBase`): `entries[0]` is entry
+   * `base.seq`, its hash MUST be `base.head` and its `prev` is `base.prev`. Absent,
+   * `entries[0]` is entry 0.
+   */
+  base?: VerifiedAuditBase;
+}
+
+/** A stream base that `verifyAuditBase` accepted (spec §7, "Pruning"). */
+export interface VerifiedAuditBase {
+  /** Seq of the first kept entry: entries below it were pruned. */
+  seq: number;
+  /** Hash of entry `seq`, signed by the pruner's checkpoint and prune. */
+  head: string;
+  /** Hash of entry `seq - 1`, signed in the prune (the AAD `prev` of entry `seq`). */
+  prev: string;
+  author: string;
+  /** Highest key epoch entry `seq` may carry (a removed pruner's epoch at removal); null: no bound. */
+  max_key_epoch: number | null;
 }
 
 /** One verified chain entry: decrypted, or opaque (an epoch below `minKeyEpoch` whose key the caller lacks). */
@@ -116,6 +135,12 @@ export type AuditChainEntry =
  * previous entry's or above `keyEpoch` (bad_request); reordered, dropped or substituted decryptable entries
  * (decrypt_failed); a chain shorter than, or with a different entry at, the
  * witnessed checkpoint (rollback); reused nonces (bad_request).
+ *
+ * With `base` (a pruned stream, spec §7 "Pruning"), entry `i` of `entries` is seq
+ * `base.seq + i`; the first entry's hash MUST equal `base.head` (rollback otherwise,
+ * an empty chain included) and its key epoch MUST NOT exceed `base.max_key_epoch`
+ * (forbidden). A witnessed checkpoint below `base.seq` is covered by the base and
+ * not compared; one at or above it is compared as usual.
  */
 export function verifyAuditChain(entries: readonly unknown[], opts: VerifyAuditOptions): { events: AuditChainEntry[]; head: AuditHead | null } {
   const parsed = asArray(entries, 'audit entries', 1_000_000).map((e, i) => parseEnvelope(e, `audit entry ${i}`));
@@ -136,16 +161,25 @@ export function verifyAuditChain(entries: readonly unknown[], opts: VerifyAuditO
     return key;
   };
   keyFor(maxEpoch); // the current epoch's key is always required, even before any entry uses it
+  const base = opts.base;
+  const first = base ? asInt(base.seq, 'base.seq', 1) : 0;
+  // The kept chain must start at the signed base before any entry is opened.
+  if (base) {
+    if (parsed.length === 0) fail('rollback', 'audit chain is behind its pruned base');
+    if (auditEntryHash(parsed[0]!) !== base.head) fail('rollback', 'audit chain forks from its pruned base');
+  }
   const events: AuditChainEntry[] = [];
   const hashes: string[] = [];
   let lastEpoch = 0;
-  parsed.forEach((entry, seq) => {
+  parsed.forEach((entry, i) => {
+    const seq = first + i;
     const epoch = parseEpochTag(entry.kid);
+    if (base && i === 0 && base.max_key_epoch !== null && epoch > base.max_key_epoch) fail('forbidden', 'audit base is past the key epoch its removed author held');
     if (epoch < lastEpoch) fail('bad_request', 'audit key epoch decreased along the chain');
     if (epoch > maxEpoch) fail('bad_request', 'audit key epoch is ahead of the membership state');
     lastEpoch = epoch;
     const key = keyFor(epoch);
-    const prev = seq === 0 ? '' : hashes[seq - 1]!;
+    const prev = i === 0 ? (base ? base.prev : '') : hashes[i - 1]!;
     if (key) {
       const plaintext = openEnvelope(key, entry, auditAad(vaultId, seq, prev, epoch));
       events.push({ seq, key_epoch: epoch, opaque: false, event: asObject(cjsonParse(plaintext), 'audit event') as JsonObject });
@@ -154,12 +188,13 @@ export function verifyAuditChain(entries: readonly unknown[], opts: VerifyAuditO
     }
     hashes.push(auditEntryHash(entry));
   });
-  if (opts.witnessed) {
-    if (opts.witnessed.seq >= hashes.length) fail('rollback', 'audit chain is behind the witnessed checkpoint');
-    if (hashes[opts.witnessed.seq] !== opts.witnessed.head) fail('rollback', 'audit chain forks from the witnessed checkpoint');
+  if (opts.witnessed && opts.witnessed.seq >= first) {
+    const at = opts.witnessed.seq - first;
+    if (at >= hashes.length) fail('rollback', 'audit chain is behind the witnessed checkpoint');
+    if (hashes[at] !== opts.witnessed.head) fail('rollback', 'audit chain forks from the witnessed checkpoint');
   }
   const last = hashes.length - 1;
-  return { events, head: last >= 0 ? { seq: last, head: hashes[last]! } : null };
+  return { events, head: last >= 0 ? { seq: first + last, head: hashes[last]! } : null };
 }
 
 /** The part of an audit event every reader checks (spec §7.1). */
