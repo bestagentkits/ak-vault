@@ -27,7 +27,9 @@ import {
   type VerifiedAuditBase,
 } from '../../src/index.js';
 import { MEMBERSHIPS } from './records.js';
-import { aliceLaptop, alicePhone, b64, BASE_TS, bobCi, bobLaptop, flipByte, id, key32, negative, nonce, seed, stranger, VAULT_PERSONAL, VAULT_SHARED } from './fixtures.js';
+import { aliceLaptop, alicePhone, b64, BASE_TS, bobCi, bobLaptop, buildChain, by, carolPhone, flipByte, id, key32, negative, nonce, seed, stranger, VAULT_PERSONAL, VAULT_SHARED } from './fixtures.js';
+import { fenceAt } from './change-log.js';
+import { SHARED } from './membership.js';
 
 export function checkpointVectors(): Record<string, unknown> {
   const events = MEMBERSHIPS['epoch3']!;
@@ -347,8 +349,9 @@ type ChainOpts = { epochs: number[]; keyEpoch: number; minKeyEpoch: number; witn
 
 /**
  * Owner prune and pruned stream base (spec §7, "Pruning"). The membership state is
- * `rekey_pending`: alice-phone is a current owner, alice-laptop an owner removed at
- * key epoch 1, bob-laptop an editor and bob-ci a machine device.
+ * `rekey_pending` plus the removal of bob-laptop: alice-phone is a current owner,
+ * alice-laptop an owner and bob-laptop an editor removed at key epoch 1, carol-phone
+ * a current editor and bob-ci a machine device.
  */
 function pruneVectors(
   e: Envelope[],
@@ -358,7 +361,10 @@ function pruneVectors(
   chain: (evs: JsonObject[], label: string) => { entries: Envelope[] },
   events: JsonObject[],
 ): Record<string, unknown> {
-  const membership = MEMBERSHIPS['rekey_pending']!;
+  const membership = buildChain(VAULT_SHARED, [
+    ...SHARED.slice(0, 6),
+    { type: 'device_remove', ...by(alicePhone), body: { device_id: bobLaptop.record.device_id, reason: 'lost', ...fenceAt('shared', 4) } },
+  ]);
   const state = verifyMembershipChain(membership);
   const hashes = e.map((x) => auditEntryHash(x));
   type Dev = { record: { device_id: string }; signSecret: Uint8Array };
@@ -391,14 +397,15 @@ function pruneVectors(
   const tail = e.slice(2);
   return {
     description:
-      'Owner prune (spec §7, "Pruning"). A prune {v:1,vault_id,seq,head,prev,author,ts,sig} is signed with akv1/audit-prune; seq >= 1, head = hash of entry seq, prev = hash of entry seq-1. A stream base is {checkpoint, prune}: verifyAuditBase(base, state of membership_events) MUST return verified = {seq,head,prev,author,max_key_epoch} for valid_bases and fail invalid_bases with expect_error. Both documents are for the vault, signed by the same device and name the same seq and head; the author is a current human owner device (max_key_epoch null) or a removed device whose latest removal records a human owner (max_key_epoch = its key epoch at removal); anything else is forbidden. cases and invalid: verifyAuditChain(entries, {..., base: verifyAuditBase(base, state)}) with the fields of audit.json cases; entries[0] is entry base.seq, its AAD prev is base.prev and its hash MUST equal base.head (rollback otherwise, an empty chain included); its key epoch MUST NOT exceed max_key_epoch (forbidden); a witnessed checkpoint below base.seq is not compared, one at or above it is. Event seqs and the returned head seq are absolute.',
+      'Owner prune (spec §7, "Pruning"). A prune {v:1,vault_id,seq,head,prev,author,ts,sig} is signed with akv1/audit-prune; seq >= 1, head = hash of entry seq, prev = hash of entry seq-1. A stream base is {checkpoint, prune}: verifyAuditBase(base, state of membership_events) MUST return verified = {seq,head,prev,author,max_key_epoch} for valid_bases and fail invalid_bases with expect_error. Both documents are for the vault, signed by the same device and name the same seq and head; the author is a current human owner device (max_key_epoch null) or a removed device whose latest removal records a human owner (max_key_epoch = its key epoch at removal); anything else is forbidden (a removed editor included). verifyAuditBase reads only the current membership state, so editor_prunes (a current editor device) also stands for a base whose author was an owner when it pruned and has since been demoted: readers refuse it. cases and invalid: verifyAuditChain(entries, {..., base: verifyAuditBase(base, state)}) with the fields of audit.json cases; entries[0] is entry base.seq, its AAD prev is base.prev and its hash MUST equal base.head (rollback otherwise, an empty chain included); its key epoch MUST NOT exceed max_key_epoch (forbidden); a witnessed checkpoint below base.seq is not compared, one at or above it is. Event seqs and the returned head seq are absolute.',
     membership_events: membership,
     valid_bases: [okBase('current_owner', ownerBase), okBase('removed_owner', removedOwnerBase)],
     invalid_bases: [
-      badBase('editor_prunes', 'forbidden', baseOf(bobLaptop, 2)),
+      badBase('editor_prunes', 'forbidden', baseOf(carolPhone, 2)),
+      badBase('removed_editor_prunes', 'forbidden', baseOf(bobLaptop, 1)),
       badBase('machine_prunes', 'forbidden', baseOf(bobCi, 2)),
       badBase('stranger_prunes', 'forbidden', baseOf(stranger, 2)),
-      badBase('prune_on_another_devices_checkpoint', 'forbidden', { checkpoint: cpAt(bobLaptop, 2), prune: ownerPrune }),
+      badBase('prune_on_another_devices_checkpoint', 'forbidden', { checkpoint: cpAt(carolPhone, 2), prune: ownerPrune }),
       badBase('prune_matches_no_checkpoint_seq', 'bad_request', { checkpoint: cpAt(alicePhone, 3), prune: ownerPrune }),
       badBase('prune_matches_no_checkpoint_head', 'bad_request', { checkpoint: ownerCp, prune: pruneAt(alicePhone, 2, { head: hashes[3]! }) }),
       badBase('prune_bad_signature', 'invalid_signature', { checkpoint: ownerCp, prune: { ...ownerPrune, sig: flipByte(ownerPrune.sig, 4) } }),

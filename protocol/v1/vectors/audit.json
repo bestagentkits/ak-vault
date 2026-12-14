@@ -3388,7 +3388,7 @@
     }
   ],
   "prune": {
-    "description": "Owner prune (spec §7, \"Pruning\"). A prune {v:1,vault_id,seq,head,prev,author,ts,sig} is signed with akv1/audit-prune; seq >= 1, head = hash of entry seq, prev = hash of entry seq-1. A stream base is {checkpoint, prune}: verifyAuditBase(base, state of membership_events) MUST return verified = {seq,head,prev,author,max_key_epoch} for valid_bases and fail invalid_bases with expect_error. Both documents are for the vault, signed by the same device and name the same seq and head; the author is a current human owner device (max_key_epoch null) or a removed device whose latest removal records a human owner (max_key_epoch = its key epoch at removal); anything else is forbidden. cases and invalid: verifyAuditChain(entries, {..., base: verifyAuditBase(base, state)}) with the fields of audit.json cases; entries[0] is entry base.seq, its AAD prev is base.prev and its hash MUST equal base.head (rollback otherwise, an empty chain included); its key epoch MUST NOT exceed max_key_epoch (forbidden); a witnessed checkpoint below base.seq is not compared, one at or above it is. Event seqs and the returned head seq are absolute.",
+    "description": "Owner prune (spec §7, \"Pruning\"). A prune {v:1,vault_id,seq,head,prev,author,ts,sig} is signed with akv1/audit-prune; seq >= 1, head = hash of entry seq, prev = hash of entry seq-1. A stream base is {checkpoint, prune}: verifyAuditBase(base, state of membership_events) MUST return verified = {seq,head,prev,author,max_key_epoch} for valid_bases and fail invalid_bases with expect_error. Both documents are for the vault, signed by the same device and name the same seq and head; the author is a current human owner device (max_key_epoch null) or a removed device whose latest removal records a human owner (max_key_epoch = its key epoch at removal); anything else is forbidden (a removed editor included). verifyAuditBase reads only the current membership state, so editor_prunes (a current editor device) also stands for a base whose author was an owner when it pruned and has since been demoted: readers refuse it. cases and invalid: verifyAuditChain(entries, {..., base: verifyAuditBase(base, state)}) with the fields of audit.json cases; entries[0] is entry base.seq, its AAD prev is base.prev and its hash MUST equal base.head (rollback otherwise, an empty chain included); its key epoch MUST NOT exceed max_key_epoch (forbidden); a witnessed checkpoint below base.seq is not compared, one at or above it is. Event seqs and the returned head seq are absolute.",
     "membership_events": [
       {
         "v": 1,
@@ -3539,6 +3539,24 @@
           "log_head": "VWwmeemWDSoykxUrp4MbdzlNMfwL7GtpIh13b9ulKRk"
         },
         "sig": "e2Ychb0A6mzHhN9kFulNhCK0tRDSKgEd6Yjs0vHEg5k-Vlh5INGCpqg9Ar2ooa3Has9HPdQi4SefrWRgGzR1Dw"
+      },
+      {
+        "v": 1,
+        "type": "device_remove",
+        "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+        "seq": 6,
+        "prev": "6lS0NK0s_avyn4PVYcgF6m8PMeH2bb_C7--jtD34Qb8",
+        "membership_epoch": 6,
+        "key_epoch": 1,
+        "ts": 1767225960000,
+        "author": "HuCy7tB5ixWPisxMZQdTTA",
+        "body": {
+          "device_id": "VnU8BMAC7zPBg_J4WIZmkA",
+          "reason": "lost",
+          "log_fence": 4,
+          "log_head": "VWwmeemWDSoykxUrp4MbdzlNMfwL7GtpIh13b9ulKRk"
+        },
+        "sig": "7VAlOdQdzdLa3-Rcu9T8MiMbM1Gv65O1qb-1604XgduoXm_UlqZiWWpba-DN7SgUSDNtnHz92vMLQi5Mt46lCw"
       }
     ],
     "valid_bases": [
@@ -3614,9 +3632,9 @@
             "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
             "seq": 2,
             "head": "BAlEqKGRB0dm2jKNhEXTAWtkNMp2EWtbaZMpaUlMDdM",
-            "author": "VnU8BMAC7zPBg_J4WIZmkA",
+            "author": "Y4CBEh--AKj7ERA_HtNgNQ",
             "ts": 1767225620000,
-            "sig": "A_zltBwZ_rErIc-gE_kf7t82WL_QR4r7GbdQiFaLbFVWU2_zf4g5UYymeRRNS-em9XBQBl2XbTrBUfj76iCsCQ"
+            "sig": "Ma3DvClyzlCGuqhdDesqeHj7uv-c3m232fQAxnh956lZtmyLKHFrL5pc4b4fCH4lvNfVC0CVCVEddvEtyl9vAA"
           },
           "prune": {
             "v": 1,
@@ -3624,9 +3642,34 @@
             "seq": 2,
             "head": "BAlEqKGRB0dm2jKNhEXTAWtkNMp2EWtbaZMpaUlMDdM",
             "prev": "vPjmd7rTk5xbsljGmJG6-PHeYhXfiIe13DAlAFmMj2U",
+            "author": "Y4CBEh--AKj7ERA_HtNgNQ",
+            "ts": 1767225630000,
+            "sig": "v8nknbSj1m8eOB84Pc37j4QNnOM12tLhRkIWYlc5XsedQQkYpcIQDBYxXH1S6p8-Kq_vPkBbsGlGIH9kdQmzCQ"
+          }
+        },
+        "expect_error": "forbidden"
+      },
+      {
+        "name": "removed_editor_prunes",
+        "base": {
+          "checkpoint": {
+            "v": 1,
+            "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+            "seq": 1,
+            "head": "vPjmd7rTk5xbsljGmJG6-PHeYhXfiIe13DAlAFmMj2U",
+            "author": "VnU8BMAC7zPBg_J4WIZmkA",
+            "ts": 1767225620000,
+            "sig": "rh3zBc9kqzwARcD4M4bOAg6peud68OBsTR2eQEW3IcAQrUFajzbtZJ6jwWLNFbV1rkqHlVpZIcVwzoxPHETABQ"
+          },
+          "prune": {
+            "v": 1,
+            "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
+            "seq": 1,
+            "head": "vPjmd7rTk5xbsljGmJG6-PHeYhXfiIe13DAlAFmMj2U",
+            "prev": "opUsBhM9LpqGdYRJlzkY0RFBvO4_rMCwF0_4-iAe6D0",
             "author": "VnU8BMAC7zPBg_J4WIZmkA",
             "ts": 1767225630000,
-            "sig": "c-k8ZGAaNGpmGGAbgfU3qgcqkYg44TdnfPs9d-cO70D5wl-QY6Ik3uRTuf-cztMZjcJO5dgxGytzMvyTgDe3Ag"
+            "sig": "0eQfs5dyKrYZu9evUclYBZK1sPfifkwdJD3iyYtLpV20K9O-AzJToILdpJknluL4O7f_xG_eD2ahbJVo8tBmAg"
           }
         },
         "expect_error": "forbidden"
@@ -3689,9 +3732,9 @@
             "vault_id": "0iAObB5k16qc2AvUJ7MGPQ",
             "seq": 2,
             "head": "BAlEqKGRB0dm2jKNhEXTAWtkNMp2EWtbaZMpaUlMDdM",
-            "author": "VnU8BMAC7zPBg_J4WIZmkA",
+            "author": "Y4CBEh--AKj7ERA_HtNgNQ",
             "ts": 1767225620000,
-            "sig": "A_zltBwZ_rErIc-gE_kf7t82WL_QR4r7GbdQiFaLbFVWU2_zf4g5UYymeRRNS-em9XBQBl2XbTrBUfj76iCsCQ"
+            "sig": "Ma3DvClyzlCGuqhdDesqeHj7uv-c3m232fQAxnh956lZtmyLKHFrL5pc4b4fCH4lvNfVC0CVCVEddvEtyl9vAA"
           },
           "prune": {
             "v": 1,
