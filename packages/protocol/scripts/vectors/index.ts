@@ -25,6 +25,7 @@ import { profileVectors } from './profile-provenance.js';
 import { relayFrameVectors } from './relay-frames.js';
 import { vaultTokenLifetimeVectors } from './vault-token.js';
 import { changesHeadTagVectors } from './changes-head.js';
+import { issuerVectors } from './issuer.js';
 
 const BUILDERS: Record<string, () => Record<string, unknown>> = {
   'canonical-json.json': canonicalJsonVectors,
@@ -63,6 +64,7 @@ const BUILDERS: Record<string, () => Record<string, unknown>> = {
   'relay-frames.json': relayFrameVectors,
   'vault-token-lifetime.json': vaultTokenLifetimeVectors,
   'changes-head-tag.json': changesHeadTagVectors,
+  'issuer.json': issuerVectors,
 };
 
 export const VECTOR_FILES = Object.keys(BUILDERS);
