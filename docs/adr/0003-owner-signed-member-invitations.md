@@ -1,7 +1,11 @@
 # ADR 0003: Owner-signed member invitations for shared vaults
 
-- **Status:** Proposed
+- **Status:** Accepted
 - **Proposed:** 2026-10-26
+- **Accepted:** 2026-12-14, owner decision given in chat and recorded on
+  [#127](https://github.com/bestagentkits/ak-vault/issues/127) by an agent on the owner's
+  behalf (an owner decision, not a review). The answers are under
+  [Owner decisions](#owner-decisions-2026-12-14).
 - **Amends:** nothing in force today. On acceptance and implementation it **widens**
   the outsider exception in [spec §9 item 4](../protocol/v1/spec.md#9-transport-authentication-worker)
   (today only the recovery reads and recovery enrollment), the new-endpoint row of the
@@ -17,11 +21,11 @@
   [#137](https://github.com/bestagentkits/ak-vault/issues/137); CLI
   [agentkit#2730](https://github.com/bestagentkits/agentkit/issues/2730); parent epic
   [#1](https://github.com/bestagentkits/ak-vault/issues/1)
-- **Wire contract:** none yet. This ADR records *why* and fixes the shape; the
-  [protocol v1 spec](../protocol/v1/spec.md) will own *what goes on the wire* once the
-  implementation issues land. Until then the spec is unchanged and no route, code or
-  document named here exists.
-- **Rollout:** staging only, behind a new flag, after the owner accepts this ADR.
+- **Wire contract:** [spec §3.15](../protocol/v1/spec.md#315-member-invitations) owns
+  the documents, the `aki1-` code, the join commit and reveal and the verification
+  order (#127); the routes and limits land with the Worker (#128). Where this ADR and
+  the spec differ, the spec is the contract.
+- **Rollout:** staging only, behind a new flag.
 
 ## Context
 
@@ -74,7 +78,7 @@ offer with a key that reached it outside the Worker.
 2. **D2: the invite code carries what the invitee needs to authenticate the owner
    outside the Worker.** Prefix `aki1-` and `b64(cjson({"v":1,"ctx":
    "agentkit/akv1-invite","vault_origin","vault_id","invite_id","secret":"<b64 16B>",
-   "trust_anchor","inviter_sign_pub"}))`, parsed like the codes in spec §3.8
+   "role","trust_anchor","inviter_sign_pub"}))`, parsed like the codes in spec §3.8
    (whitespace removed, size bound, canonical JSON, exact keys, context check, every
    failure `bad_request` except `v`). `vault_origin` MUST equal the client's configured
    vault origin or the code is refused. `inviter_sign_pub` is the only key the joiner
@@ -82,8 +86,10 @@ offer with a key that reached it outside the Worker.
    post a join (D4); it authenticates nothing. The code is a bearer for that gate and the
    root of the invitee's trust, so treat it like a token: never log it, never put it in
    a URL or fixture, and send it over a channel that is authentic from owner to invitee
-   ([Limits](#limits-stated-plainly)). It carries no role: the joiner learns the role
-   from the signed invitation embedded in the offer (D5).
+   ([Limits](#limits-stated-plainly)). It carries the invited `role` (amended in the
+   spec): the joiner commits to its full device record (D3) before it sees the offer, so
+   it must know the role then; the role is as authentic as `inviter_sign_pub`, and the
+   joiner still checks it against the signed invitation embedded in the offer (D5).
 3. **D3: join is commit-reveal.** The invitee's device generates its own keys. It posts
    `commit = b64 sha256(cjson({"ctx":"akv1/invite-commit","vault_id","invite_id",
    "device":<device record>,"nonce_j":<b64 16B>,"label":…}))`. The Worker also sees
@@ -201,6 +207,9 @@ offer with a key that reached it outside the Worker.
 
 ## Fallback if D4 is rejected (Stage A)
 
+**Not needed:** the owner accepted D4 on 2026-12-14. This section is kept as the
+record of the alternative; nothing here is specified or built.
+
 If the owner rejects the Worker-held pending state of D4, invitations are kept only on
 the inviting owner device and the Worker holds no invitation state. That device keeps a
 local record per invitation (role, expiry, its nonce and state), never synced, and the
@@ -315,13 +324,20 @@ Each step is its own reviewed pull request and follows the spec-change procedure
 4. Dashboard ([#137](https://github.com/bestagentkits/ak-vault/issues/137)): read-only
    states.
 
-## Open questions for the owner
+## Owner decisions (2026-12-14)
 
-- Accept D4: bounded, non-secret pending state on the Worker. If not, only the
-  [Stage A fallback](#fallback-if-d4-is-rejected-stage-a) ships and the dashboard stays
-  blind.
-- Accept D7 (documents beside the chain) over a `sas` field on `member_add`.
-- Show the owner the invitee's AgentKit account email (verified by ak-web), or only the
-  account ID and label? An email reveals personal data and needs an ak-web lookup; it
-  would shrink the impersonation limit above.
-- Default history sharing: every retained epoch, or the current one only.
+Given in chat and recorded on [#127](https://github.com/bestagentkits/ak-vault/issues/127)
+by an agent on the owner's behalf; these are owner decisions, not a review.
+
+- **D4 accepted:** the Worker may hold bounded, non-secret pending invitation and join
+  state. The [Stage A fallback](#fallback-if-d4-is-rejected-stage-a) is not needed.
+- **D7 accepted:** the SAS binding and cancellation live in `invite_accept` and
+  cancellation documents beside the chain, not in a `sas` field on `member_add`.
+- **Invitee identity shown to the owner:** the account ID and the joiner's label only;
+  no email in v1. The mandatory typed SAS (D6) is the impersonation control, and the
+  limit on who reads the digits out stays as stated under
+  [Limits](#limits-stated-plainly).
+- **Default history sharing:** the current key epoch only. The owner can opt in, per
+  approval, to wrap every retained epoch. This replaces the "SHOULD hold every retained
+  epoch" of D6 for invitations; [spec §3.15](../protocol/v1/spec.md#315-member-invitations)
+  and §4 state it.

@@ -1154,6 +1154,163 @@ grant    = {v:1, alg:"x25519-xc20p-lease", lease_id, vault_id, account, requeste
   allow at most once, only while its approver is still current with the same key and the
   key epoch is unchanged (§9.6).
 
+### 3.15 Member invitations
+
+An owner adds a person who has no device in the vault yet through an **invitation**
+([ADR 0003](../../adr/0003-owner-signed-member-invitations.md)). Every document below
+is owner-signed (or, for the join and reveal, the joiner's) and stored **beside** the
+membership chain, like the seal-key document (§3.6): none of them is a membership event,
+none grants anything, and membership still comes only from an owner-signed `member_add`
+(§4). Invitations exist only in `shared` vaults. Times are unix milliseconds.
+
+```
+invitation = {"v":1,"vault_id","invite_id","role":"editor"|"reader","inviter":device_id,
+              "iat","exp","secret_hash":b64(sha256(secret)),"sig"}             ; context "akv1/invite"
+code       = "aki1-" || b64(cjson({"v":1,"ctx":"agentkit/akv1-invite","vault_origin","vault_id","invite_id",
+                                   "role","secret":"<b64 16B>","trust_anchor","inviter_sign_pub"}))
+join       = {"v":1,"vault_id","invite_id","secret","commit"}
+commit     = b64(sha256(cjson({"ctx":"akv1/invite-commit","vault_id","invite_id",
+                               "device":<device record>,"nonce_j":"<b64 16B>","label"})))
+offer      = {"v":1,"vault_id","invite_id","initiator":device_id,"nonce_i":"<b64 16B>","commit",
+              "attempt":1..a,"invitation":<signed invitation>,"checkpoint":<signed checkpoint>,"ts","sig"}
+                                                                               ; context "akv1/invite-offer"
+reveal     = {"v":1,"vault_id","invite_id","commit","device":<device record>,"nonce_j","label"}
+transcript = the §3.5 SAS transcript with initiator = the inviter, joiner = the revealed device record
+invite_accept = {"v":1,"vault_id","invite_id","author","transcript_hash":b64(sha256(transcript)),
+                 "joiner_record_hash":b64(sha256(cjson(device record))),"ts","sig"}
+                                                                               ; context "akv1/invite-accept"
+cancel     = {"v":1,"vault_id","invite_id","scope":"join"|"invitation","joiner_record_hash"?,
+              "author","ts","sig"}                                             ; context "akv1/invite-cancel"
+```
+
+Constants: `a` = 5 offers per invitation; 3 wrong SAS entries per invitation; `exp - iat`
+in `(0, 72 h]`; 60 s skew on `iat` only. Parsers refuse an unknown or missing key, a
+wrong length, an `owner` role and a `machine` or `owner` device record (`bad_request`)
+and `v` other than 1 (`unsupported_version`; an embedded invitation or checkpoint that
+fails on `v` is `bad_request`).
+
+**Invitation.** The inviting owner device draws `invite_id` and `secret` (16 CSPRNG bytes
+each; it refuses a duplicate `invite_id` and never takes one from the Worker), signs the
+invitation and prints the code. `role` is `editor` or `reader`: `owner` and `machine`
+devices are not invitable in v1. A verifier holding the chain (`verifyInvitation`)
+checks, in order: shape; `vault_id` (`bad_request`); a `shared` vault (`forbidden`);
+`inviter` a human owner device **current when the document is verified**, never the
+recovery key, so removing that device voids its invitations (`forbidden`); the signature
+(`invalid_signature`); and, with a clock, `iat` at most 60 s ahead (`bad_request`) and
+`now < exp` (`forbidden`). The Worker MUST refuse an invitation whose `inviter` is not the
+token `did` (as for the seal-key document).
+
+**Code.** Parsed like §3.8 (`White_Space` removed, at most 8192 bytes, prefix, canonical
+JSON with exactly these keys, `v`, `ctx`; every failure `bad_request` except `v`).
+`vault_origin` is canonical (§3.8) and MUST equal the client's configured vault origin
+(`bad_request`). `role` is the invited role. `trust_anchor` is the genesis author's
+`sign_pub` and `inviter_sign_pub` the only key from which the joiner accepts an owner
+signature before membership; the joiner never fetches a signer key from the Worker. The
+code is a bearer for the join gate and the root of the invitee's trust: it is never
+logged, put in a URL, fixture or error, and the owner sends it over a channel that is
+authentic from owner to invitee. Only `secret_hash` is stored by the Worker.
+
+**Join (commit).** The invitee's device generates its own keys and a device record with
+`account` = its token `sub`, `role` = the code's role and `kind` `human`, draws
+`nonce_j`, and posts `join`. The join carries only the commitment: a `device`, `nonce_j`
+or `label` in it is `bad_request`, so the Worker sees the token `sub`, the device ID and
+`sign_pub` (from the proof headers) and the `secret`, but not `kx_pub`, `nonce_j` or the
+label. `label` is 0–64 bytes of printable ASCII, display text only. A join posted with a
+`secret` whose hash is not `secret_hash` spends nothing. A join neither uses up nor voids
+the invitation and gives no priority; the owner chooses which join to answer. The joiner
+creates each join only on an explicit human action.
+
+**Offer.** A human at the inviter device selects one join; only then does the device draw
+a fresh `nonce_i` and sign an offer over that join's `commit`, with the signed invitation
+and a checkpoint (§6) it signs at its verified head. The offer, its checkpoint and
+`invite_accept` are signed by that one device (`initiator` = `inviter` =
+`kid(inviter_sign_pub)`); other owner devices may only cancel. The inviter device keeps,
+per invitation and never synced, the count of offers it signed, the count of wrong SAS
+entries and at most one live offer (`inviteApprovalStep`): an offer while another is live
+is `conflict`; it signs no offer beyond `attempt` = `a` (`forbidden`), and an offer whose
+join is abandoned (expired, a failed reveal, the human gave up) keeps its attempt spent.
+Digits are shown only for the offer signed in the current session.
+
+The joiner checks an offer (`verifyInviteOffer`), in order: shape (`attempt` outside
+`1..a` is `bad_request`); a commit it already revealed for takes no further offer
+(`forbidden`; it starts a new join with a fresh `nonce_j`); `vault_id` and `invite_id` of
+the code (`bad_request`); `initiator` = `kid(inviter_sign_pub)` (`forbidden`); the offer
+signature under `inviter_sign_pub` (`invalid_signature`); `commit` is its own
+(`forbidden`); the embedded invitation's `inviter` is `initiator` (`forbidden`), its
+signature (`invalid_signature`), `secret_hash` = `sha256(secret)` and `role` = the code's
+role (`forbidden`), `iat` at most 60 s ahead (`bad_request`) and `now < exp`
+(`forbidden`); the offer `ts` in `[iat, exp)` (`bad_request`); the checkpoint's author is
+`initiator` (`forbidden`) and its signature (`invalid_signature`). Only then does it post
+`reveal`. It accepts exactly one offer per commit.
+
+**Reveal.** The inviter device checks the reveal before it shows any digit
+(`verifyInviteReveal`): shape; `vault_id`/`invite_id` of the join (`bad_request`); the
+reveal names the join's `commit` and recomputes to it, so a substituted `kx_pub`, nonce
+or label is refused (`forbidden`); the device ID and account are those the Worker
+attested for the join and the role is the invited role (`forbidden`); the device is
+neither a current nor a removed device of the vault and the account not a member
+(`forbidden`).
+
+**SAS.** Both devices display the six digits of the transcript (§3.5) over the full
+revealed device record. The inviter device refuses to proceed until the owner types the
+digits the invitee reads out. A wrong entry ends that join (the device signs a `cancel`
+of scope `join` with the revealed record's hash; the attempt stays spent); the third wrong
+entry of an invitation makes it sign a `cancel` of scope `invitation`, and the owner
+issues a new invitation to try again. On a match the device signs `invite_accept` and
+**afterwards** a normal `member_add` (§4) whose `devices` is exactly the byte-identical
+revealed record, with the invited role and account. `invite_accept` alone grants nothing;
+the inviter device keeps the verified reveal locally until the `member_add` lands, so a
+stopped approval resumes.
+
+**History sharing.** The `member_add` wrap set MUST hold the current key epoch (§4). By
+default it holds **only** the current epoch: the new member reads what is written from
+then on and what was re-encrypted under that epoch. The owner MAY opt in, per invitation
+approval, to wrap every retained epoch as well; the client asks before approval and says
+that a member can never be made to forget an epoch it was given. Without the opt-in,
+items still encrypted under an older epoch stay unreadable to the new member until a
+device that holds that epoch rotates them forward (§4), and a portable policy under an
+older epoch makes the new member's client refuse the vault until then (§8.1).
+
+**Cancellation.** `scope` `join` carries `joiner_record_hash` and ends one attempt;
+`scope` `invitation` carries none and ends the invitation (`bad_request` otherwise). Any
+current human owner device may sign one (`verifyInviteCancel`: shape; `vault_id`
+`bad_request`; author a current human owner device `forbidden`; signature
+`invalid_signature`).
+
+**Joiner, after the `member_add`** (`verifyInviteAccept`, `verifyInviteMembership`).
+Before membership the joiner can check only what `inviter_sign_pub` covers.
+`invite_accept`: `vault_id`/`invite_id` (`bad_request`), `author` = `initiator`
+(`forbidden`), signature (`invalid_signature`), `transcript_hash` and
+`joiner_record_hash` of its own transcript and record (`forbidden`). Then it reads the
+chain as a member and checks, in order: the chain verifies from `trust_anchor` with the
+offer's checkpoint as witnessed, so an older prefix or a fork is `rollback` (§6); a
+`shared` vault; a `member_add` after the checkpoint whose `devices` holds exactly its own
+record byte for byte, with its account and the invited role; its author is `initiator`
+and was a current human owner device just before it; its device is still current
+(`forbidden` for each). Any failure means it discards what it unwrapped and refuses.
+
+**Derived state.** A reader (owner device, or the dashboard read-only) verifies every
+document and derives `accepted` (the chain holds the `member_add`), else `cancelled` (a
+verified `cancel` of scope `invitation`), else `expired` (`now >= exp` by its own clock),
+else `joined` (a live join), else `pending` (`deriveInvitationStatus`). A join-scoped
+cancellation or another join never ends an invitation. A document that fails
+verification is shown as unverifiable, never as an invitation. `void` and the join expiry
+are Worker availability state. Create, offer, approve and cancel need an owner human
+device; editors and readers see nothing of it. The routes, the Worker limits and the
+outsider reads land with [#128](https://github.com/bestagentkits/ak-vault/issues/128).
+
+Vectors (`invite.json`): byte-exact signing of the invitation, offer, `invite_accept`
+and both cancellations; the code round trip, whitespace and origin checks; the commit and
+SAS known answers; refusals for expired, issued-in-future, non-owner, removed-owner and
+outsider signers, wrong vault, personal vault, owner or unknown role, lifetime over 72 h,
+extra or missing key, non-canonical JSON, a nonce, device or label sent in the join, a
+reveal that does not match its commit or carries a substituted `kx_pub`, an offer over a
+foreign commit, a second offer for a revealed commit, an attempt above `a`, an offer
+signed by a device other than the inviter, a wrong secret or role, a checkpoint of
+another author or vault, and an old checkpoint (`rollback`); inviter flows showing that
+a second join does not void an open invitation and that the third wrong SAS entry
+cancels it; and the derived states.
+
 ## 4. Membership log (owner-signed, hash-chained)
 
 ```json
@@ -1188,7 +1345,8 @@ event adds, at epochs `1..event.key_epoch`. Every such event, a recovery-authore
 device, so every device holds the key of the epoch it joins at, which the audit
 verifier requires (§7). It SHOULD include every retained older epoch (for a
 recovery-authored `device_add`, every older epoch the bundle holds), so items written
-before a rekey stay readable. An epoch missing from the signed set is never delivered
+before a rekey stay readable; a `member_add` that approves an invitation holds only the
+current epoch unless the owner opts in (§3.15). An epoch missing from the signed set is never delivered
 later; items the device cannot read are rotated forward by a device that can. A
 bundle sealed before the latest rekey lacks the current epoch and cannot enroll a
 device (§3.5): a removal whose author stopped after its rekey and before it resealed
@@ -1888,8 +2046,17 @@ devices that honor it, not what a vault member can decrypt (§3).
    the appending device of every entry. Scope never grants cross-vault access. The
    only requests from a device outside membership are the recovery bundle fetch, the
    read-only membership fetch (§3.5) and the recovery-signed `device_add` that
-   enrolls it, only for an `email_otp` session, and the four lease-identity routes of a
-   sandbox lease (§3.14, §9.6). A device of an `api_key_device`
+   enrolls it, only for an `email_otp` session, the four lease-identity routes of a
+   sandbox lease (§3.14, §9.6), and, for an invitation (§3.15), the join and reveal
+   posts and exactly two reads, the offer and the `invite_accept` bound to the caller's
+   own commit (same `sub`, `did` and commit), each only for an `email_otp` session of an
+   account outside the vault with a device-key proof (`AKV-Device-Key`, as in §3.5),
+   and a join only when its `secret` hashes to the invitation's `secret_hash`. Unknown
+   vault, unknown invitation, wrong secret, expired and void invitations answer the same
+   `403 forbidden`. Other joins, the invitation list and the membership log stay
+   unreadable to such a device; its routes and limits are defined with the Worker
+   ([#128](https://github.com/bestagentkits/ak-vault/issues/128)) and are not served
+   before then. A device of an `api_key_device`
    session (an AgentKit API key exchanged for a revocable device session) may create a
    new vault with genesis and, once enrolled, acts as a member under its role; it joins an
    existing vault only through a `device_add` signed by an existing owner device, never
@@ -2670,3 +2837,11 @@ under an earlier revision does not verify and is reset rather than migrated.
   invalid cases, and `profile.json` `text_rules`, a table of every forbidden code point
   and the allowed code points beside each range that both suites run through the
   profile and approval subject validators; existing cases are unchanged.
+- **2026-12 (issue #127):** member invitations, additive: owner-signed invitation,
+  offer, `invite_accept` and cancellation documents beside the chain, the `aki1-` code,
+  the committed join and its reveal, and the inviter's attempt and wrong-SAS counts
+  (§3.15, [ADR 0003](../../adr/0003-owner-signed-member-invitations.md)); §9 item 4
+  names the invitee's join, reveal and two reads as the only new outsider requests,
+  served once the Worker routes land. A new member's wrap set holds the current epoch
+  by default. No existing document, event or vector changes; old verifiers accept the
+  same chains. Vectors: `invite.json`.

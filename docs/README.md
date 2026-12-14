@@ -7,7 +7,7 @@ page to find the owner of a question.
 |---|---|
 | Why opt-in zero-knowledge sync, and what was rejected? | [ADR 0001](./adr/0001-opt-in-zero-knowledge-sync.md) |
 | Why a browser device, device relay and remote MCP, and what they cost the zero-knowledge boundary? | [ADR 0002](./adr/0002-browser-device-relay-and-remote-mcp.md) |
-| How would an owner invite a new account to a shared vault (proposed; not implemented)? | [ADR 0003](./adr/0003-owner-signed-member-invitations.md) |
+| How does an owner invite a new account to a shared vault (accepted; protocol in spec §3.15, Worker not built)? | [ADR 0003](./adr/0003-owner-signed-member-invitations.md) |
 | How would a user without a browser device enter a secret for an AI (accepted; implementation in progress)? | [ADR 0004](./adr/0004-device-sealed-input-requests.md) |
 | How can a user opt in to an emailed, client-encrypted recovery kit backup? | [ADR 0005](./adr/0005-client-encrypted-recovery-kit-email-backup.md) |
 | How does a person answer a waiting agent's secret request from another device (proposed)? | [ADR 0006](./adr/0006-remote-access-approvals.md) |
