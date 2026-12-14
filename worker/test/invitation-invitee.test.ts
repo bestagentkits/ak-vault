@@ -2,7 +2,7 @@
  * The invitee identity (spec §9 item 4, §9.9, ADR 0003 D4): an `email_otp` session of an
  * account outside the vault, with its device key presented and proven. Every refusal of D4 is
  * tested here, the uniform `403 forbidden` for unknown vault, unknown invitation, wrong secret,
- * expired, void and cancelled invitations and another caller's join, the same lookups on the
+ * expired, void, cancelled and accepted invitations, an expired join and another caller's join, the same lookups on the
  * unknown-vault and known-vault paths, and the per-account budgets.
  */
 import { env } from 'cloudflare:workers';
@@ -14,7 +14,7 @@ import { MISSING_VAULT_LOOKUP, sqlInviteLookup, type InviteLookup } from '../src
 import { gateInvitee } from '../src/vault/invitee-gate.js';
 import type { VaultRequest } from '../src/vault/vault-request.js';
 import type { TestDevice } from './helpers/api-client.js';
-import { cancelFor, created, inviteeCall, issue, invitesPath, joinBody, joinPath, joined, joiner, offerFor, ownerCall, revealOf, type IssuedInvite, type Joiner } from './helpers/invitation-client.js';
+import { acceptFor, cancelFor, created, inviteeCall, issue, invitesPath, joinBody, joinPath, joined, joiner, offerFor, ownerCall, revealOf, revealed, type IssuedInvite, type Joiner } from './helpers/invitation-client.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
 
 const FORBIDDEN = { error: { code: 'forbidden', message: 'not permitted' } };
@@ -23,7 +23,7 @@ const postJoin = (fx: VaultFixture, inv: IssuedInvite, j: Joiner, opts: Paramete
   inviteeCall(j.device, 'POST', invitesPath(fx.vaultId, `/${inv.invitation.invite_id}/joins`), joinBody(fx, inv, j, secret), opts);
 
 describe('invitee: uniform refusal', () => {
-  it('answers the same 403 forbidden for unknown vault, unknown invitation, wrong secret, expired, void and cancelled', async () => {
+  it('answers the same 403 forbidden for unknown vault, unknown invitation, wrong secret, expired, void, cancelled and accepted, and for an expired join', async () => {
     const fx = await VaultFixture.create('shared');
     const bodies: unknown[] = [];
     const record = async (res: { status: number; json: unknown }) => {
@@ -61,6 +61,40 @@ describe('invitee: uniform refusal', () => {
     const cancelled = await created(fx);
     await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${cancelled.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, cancelled, fx.owner, 'invitation') });
     await record(await postJoin(fx, cancelled, joiner(fx, cancelled)));
+
+    // Accepted: the invitation's join was accepted and its member_add landed; a new join is refused.
+    const done = await created(fx);
+    const winner = await joined(fx, done);
+    const offer = await revealed(fx, done, winner);
+    expect((await ownerCall(fx.owner, 'POST', joinPath(fx, done, winner.commit, 'accept'), { invite_accept: acceptFor(fx, done, winner, offer) })).status).toBe(201);
+    const { event, wraps } = fx.enrollEvent(winner.device);
+    expect((await fx.append(event, wraps)).status).toBe(201);
+    await record(await postJoin(fx, done, joiner(fx, done)));
+
+    // Offer reads and reveals of a join that expired, and of a live join of an expired or cancelled invitation.
+    const joinReads = async (target: IssuedInvite, j: Joiner) => {
+      await record(await inviteeCall(j.device, 'GET', joinPath(fx, target, j.commit, 'offer')));
+      await record(await inviteeCall(j.device, 'POST', joinPath(fx, target, j.commit, 'reveal'), revealOf(fx, target, j)));
+    };
+    const lapsedJoin = await created(fx);
+    const lj = await joined(fx, lapsedJoin);
+    expect((await ownerCall(fx.owner, 'POST', joinPath(fx, lapsedJoin, lj.commit, 'offer'), { offer: offerFor(fx, lapsedJoin, lj.commit) })).status).toBe(201);
+    await runInDurableObject(env.VAULT.get(env.VAULT.idFromName(fx.vaultId)), (_i: unknown, s: DurableObjectState) => {
+      s.storage.sql.exec('UPDATE invite_joins SET expires_at = ? WHERE join_commit = ?', Date.now() - 1, lj.commit);
+    });
+    await joinReads(lapsedJoin, lj);
+
+    const lapsedInv = await created(fx);
+    const ej = await joined(fx, lapsedInv);
+    expect((await ownerCall(fx.owner, 'POST', joinPath(fx, lapsedInv, ej.commit, 'offer'), { offer: offerFor(fx, lapsedInv, ej.commit) })).status).toBe(201);
+    await setExpiry(fx, lapsedInv.invitation.invite_id, Date.now() - 1);
+    await joinReads(lapsedInv, ej);
+
+    const ended = await created(fx);
+    const cj = await joined(fx, ended);
+    expect((await ownerCall(fx.owner, 'POST', joinPath(fx, ended, cj.commit, 'offer'), { offer: offerFor(fx, ended, cj.commit) })).status).toBe(201);
+    await ownerCall(fx.owner, 'POST', invitesPath(fx.vaultId, `/${ended.invitation.invite_id}/cancel`), { cancel: cancelFor(fx, ended, fx.owner, 'invitation') });
+    await joinReads(ended, cj);
 
     for (const body of bodies) expect(body).toEqual(FORBIDDEN);
     // Nothing was stored under the vault that does not exist.
