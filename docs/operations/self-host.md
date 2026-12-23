@@ -6,8 +6,8 @@
 > [#236](https://github.com/bestagentkits/ak-vault/issues/236) asks for: nobody has yet
 > followed it to a working two-device sync on a fresh account.
 > **[Standalone mode](#standalone-mode)** (the Worker issues its own tokens, no account
-> system, ADR 0008 D3) needs an `ak` release that has `ak secrets server`; check with
-> `ak secrets server --help`. Sync itself is pre-release ([status](../status.md)); do not
+> system, ADR 0008 D3) needs an `ak` release that has `ak secrets server`; check that
+> `ak secrets --help` lists `server`. Sync itself is pre-release ([status](../status.md)); do not
 > keep production credentials in a self-hosted vault.
 
 ## Who this is for
@@ -125,7 +125,8 @@ after you confirm. Kit installs keep using the AgentKit registry. With an extern
 sign in to it on each device (`AGENTKIT_REGISTRY_URL=<issuer> ak login --email <address>`).
 That replaces the AgentKit sign-in of that home, so use a separate `AGENTKIT_HOME` to keep
 both. `ak secrets sync disable --purge` comes first when a device already syncs elsewhere:
-a vault never moves between servers.
+a vault never moves between servers. When it is still joining elsewhere, run
+`ak secrets devices add --cancel` first.
 
 An older `ak` has no supported setting. It takes the issuer from `AGENTKIT_REGISTRY_URL` and
 the vault origin from the hidden development flag `--vault-origin` of
@@ -224,16 +225,17 @@ Operating it:
   Remove it from your vaults as usual too.
 - **Suspect a device or key was compromised?** Revoking it is not enough: a thief may
   have enrolled keys you cannot tell from your own, or used another key. Run a
-  **bootstrap reset** (below): set a new bootstrap secret and bootstrap a fresh device
-  key, which revokes every enrolled key at once. Then re-enrol your devices with fresh
-  keys and remove the compromised device from your vaults (which rekeys them). If the
+  **bootstrap reset** (below), which revokes every enrolled key at once; the recovery
+  also removes every other device from the vault and rotates the vault key. If the
   signing key or your Cloudflare account may have leaked too, rotate the signing key
   as well.
 - **Lost every device (bootstrap reset).** Set a new bootstrap secret. Bootstrapping
   with it revokes every enrolled key, enrols the new device's key and keeps your
   account. On a fresh AgentKit home run `ak secrets server set <origin>` and
   `ak secrets sync recover --bootstrap-secret-file <file> --recovery-kit <kit> --recovery-kit-out <new-kit>`.
-  Keys are enrolled once: bootstrap with a fresh device key, not an old one.
+  It asks for the vault password; without it, add `--use recovery-key`. Keys are enrolled
+  once, so on each of your other devices run `ak secrets sync disable --purge`, then add it
+  again as in step 5.
 - **Rotate the signing key.** Put the current key into
   `VAULT_ISSUER_SIGNING_KEY_PREVIOUS`, a new key into `VAULT_ISSUER_SIGNING_KEY`, deploy,
   and delete the previous key after at least 120 s. Tokens signed by a key you removed
