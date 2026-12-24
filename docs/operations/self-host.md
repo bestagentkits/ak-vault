@@ -1,15 +1,14 @@
 # Self-host guide (preview)
 
-> **Preview.** This guide covers only the external-issuer mode of
+> **Preview.** This guide covers the external-issuer mode of
 > [ADR 0008](../adr/0008-self-hosted-vault.md) (D2), which uses the Worker's existing
 > configuration and changes no code. It is not yet the end-to-end path
 > [#236](https://github.com/bestagentkits/ak-vault/issues/236) asks for: nobody has yet
-> followed it to a working two-device sync on a fresh account, and the CLI side relies on
-> settings meant for development. **Standalone mode** (the Worker issues its own tokens, no
-> account system, ADR 0008 D3) is in the Worker but **not usable yet**: it needs `ak`
-> CLI commands that agentkit has not shipped. Its setup is described
-> [below](#standalone-mode-requires-a-cli-not-yet-released) for reference. Sync itself is pre-release ([status](../status.md)); do not keep production
-> credentials in a self-hosted vault.
+> followed it to a working two-device sync on a fresh account.
+> **[Standalone mode](#standalone-mode)** (the Worker issues its own tokens, no account
+> system, ADR 0008 D3) needs an `ak` release that has `ak secrets server`; check that
+> `ak secrets --help` lists `server`. Sync itself is pre-release ([status](../status.md)); do not
+> keep production credentials in a self-hosted vault.
 
 ## Who this is for
 
@@ -114,14 +113,24 @@ You need Node 22+, pnpm, a Cloudflare account and a hostname in a zone on that a
 
 ## Point the CLI at it
 
-The CLI has no supported server setting yet (proposed as `ak secrets server set` in
-[ADR 0008 D5](../adr/0008-self-hosted-vault.md#decision)). Today it takes the issuer from
-`AGENTKIT_REGISTRY_URL` and the vault origin from the hidden development flag
-`--vault-origin` of `ak secrets sync enable`; the CLI pins both in its sync
-configuration when sync is enabled. Setting `AGENTKIT_REGISTRY_URL` also moves sign-in
-and kit installs to that host, so use a separate `AGENTKIT_HOME` for the self-hosted
-vault. The flag is hidden from help and may change: it is agentkit's contract, not this
-repository's, so check the agentkit source of your CLI version before relying on it.
+With an `ak` release that has `ak secrets server`, pin the server on each device before
+you set sync up:
+
+```sh
+ak secrets server set <origin>
+```
+
+The command shows the origin, who issues its tokens and its mode, and writes the setting
+after you confirm. Kit installs keep using the AgentKit registry. With an external issuer,
+sign in to it on each device (`AGENTKIT_REGISTRY_URL=<issuer> ak login --email <address>`).
+That replaces the AgentKit sign-in of that home, so use a separate `AGENTKIT_HOME` to keep
+both. `ak secrets sync disable --purge` comes first when a device already syncs elsewhere:
+a vault never moves between servers. When it is still joining elsewhere, run
+`ak secrets devices add --cancel` first.
+
+An older `ak` has no supported setting. It takes the issuer from `AGENTKIT_REGISTRY_URL` and
+the vault origin from the hidden development flag `--vault-origin` of
+`ak secrets sync enable`; update `ak` instead of relying on that flag.
 
 ## Operate it
 
@@ -151,13 +160,11 @@ Protect the Cloudflare account with strong second-factor sign-in: whoever contro
 controls your Worker's configuration and data (ciphertext and metadata only; see the
 [threat model section of ADR 0008](../adr/0008-self-hosted-vault.md#threat-model-when-the-operator-is-the-user)).
 
-## Standalone mode (requires a CLI not yet released)
+## Standalone mode
 
-> **Not usable yet.** The Worker side is implemented and tested
-> ([spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted)), but a person
-> needs `ak` CLI support to bootstrap a key, enrol devices and pin the server
-> (`ak secrets server set|show|reset`, ADR 0008 D5). That lives in agentkit and has not
-> shipped; nobody has run this mode end to end. Do not keep real secrets in it.
+> **Preview.** The Worker side ([spec §9.9](../protocol/v1/spec.md#99-standalone-issuer-self-hosted))
+> and the `ak` commands are tested together against a local Worker. Nobody has run this mode
+> on a deployed Worker with a fresh Cloudflare account yet. Do not keep real secrets in it.
 
 Standalone mode makes your Worker its own token issuer: no ak-web, no email, no
 passwords. Your Cloudflare account is the root of trust; device keys you enrol are the
@@ -185,13 +192,17 @@ Follow the deployment steps above, with these differences:
    `standalone` and `GET <origin>/.well-known/jwks.json` lists one key.
 4. **Bootstrap your first device.** Generate at least 32 random bytes as base64url (43
    or more characters) into a `0600` file and pipe it into
-   `wrangler secret put VAULT_BOOTSTRAP_SECRET -c wrangler.self-host.jsonc`. Give the same secret to the CLI's
-   bootstrap command on your first device, which enrols that device's key as your human
-   owner key. The secret works once. **Delete it** afterwards
+   `wrangler secret put VAULT_BOOTSTRAP_SECRET -c wrangler.self-host.jsonc`. Then, on your
+   first device, run `ak secrets server set <origin>` and
+   `ak secrets sync enable --bootstrap-secret-file <file> --recovery-kit-out <kit>`, which
+   enrols that device's key as your human owner key. The secret works once. **Delete it** afterwards
    (`wrangler secret delete VAULT_BOOTSTRAP_SECRET -c wrangler.self-host.jsonc`); the
    bootstrap route then answers `404`.
-5. **Add devices** with the CLI on an enrolled device: it signs an enrolment for the new
-   device's key in the same step as the usual enrolment approval. A device still joins a
+5. **Add devices.** On the new device run `ak secrets server set <origin>` and
+   `ak secrets devices add`, which prints its public key and waits. On an enrolled device run
+   `ak secrets server enroll key:<key>` and check that both show the same device ID. The new
+   device then prints its join code, and you approve it as usual with
+   `ak secrets devices approve`. A device still joins a
    vault only through a membership event your owner device signs. Only the device you
    bootstrapped may run recovery as a non-member (fetch the sealed recovery bundle);
    devices you enrol get the recovery operations only once they are vault members.
@@ -206,23 +217,25 @@ Follow the deployment steps above, with these differences:
 
 Operating it:
 
-- **See enrolled keys** with the CLI on an enrolled human device (an owner-signed
+- **See enrolled keys** with `ak secrets server keys` on an enrolled human device (an owner-signed
   `POST /v1/issuer/keys`): every key, how and by which key it was enrolled, and when it
   was revoked.
-- **Revoke a device** with the CLI on any enrolled human device. The device cannot mint
+- **Revoke a device** with `ak secrets server revoke -- <device>` on any enrolled human device. The device cannot mint
   again and loses access within 120 s, and so does every key it enrolled, transitively.
   Remove it from your vaults as usual too.
 - **Suspect a device or key was compromised?** Revoking it is not enough: a thief may
   have enrolled keys you cannot tell from your own, or used another key. Run a
-  **bootstrap reset** (below): set a new bootstrap secret and bootstrap a fresh device
-  key, which revokes every enrolled key at once. Then re-enrol your devices with fresh
-  keys and remove the compromised device from your vaults (which rekeys them). If the
+  **bootstrap reset** (below), which revokes every enrolled key at once; the recovery
+  also removes every other device from the vault and rotates the vault key. If the
   signing key or your Cloudflare account may have leaked too, rotate the signing key
   as well.
 - **Lost every device (bootstrap reset).** Set a new bootstrap secret. Bootstrapping
   with it revokes every enrolled key, enrols the new device's key and keeps your
-  account, so you can run the normal recovery with your recovery kit and password. Keys are enrolled once: bootstrap
-  with a fresh device key, not an old one.
+  account. On a fresh AgentKit home run `ak secrets server set <origin>` and
+  `ak secrets sync recover --bootstrap-secret-file <file> --recovery-kit <kit> --recovery-kit-out <new-kit>`.
+  It asks for the vault password; without it, add `--use recovery-key`. Keys are enrolled
+  once, so on each of your other devices run `ak secrets sync disable --purge`, then add it
+  again as in step 5.
 - **Rotate the signing key.** Put the current key into
   `VAULT_ISSUER_SIGNING_KEY_PREVIOUS`, a new key into `VAULT_ISSUER_SIGNING_KEY`, deploy,
   and delete the previous key after at least 120 s. Tokens signed by a key you removed
