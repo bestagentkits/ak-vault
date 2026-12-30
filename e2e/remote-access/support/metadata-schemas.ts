@@ -37,6 +37,7 @@ export const AUTHORIZATION_SERVER_SCHEMA = {
     'code_challenge_methods_supported',
     'client_id_metadata_document_supported',
     'authorization_response_iss_parameter_supported',
+    'token_endpoint_auth_methods_supported',
   ],
   properties: {
     issuer: httpsUrl,
@@ -48,7 +49,16 @@ export const AUTHORIZATION_SERVER_SCHEMA = {
     code_challenge_methods_supported: { type: 'array', contains: { const: 'S256' }, items: { const: 'S256' }, minItems: 1 },
     client_id_metadata_document_supported: { const: true },
     authorization_response_iss_parameter_supported: { const: true },
-    token_endpoint_auth_methods_supported: { type: 'array', not: { contains: { const: 'client_secret_post' } } },
+    // Public clients (MCP hosts without a secret) must be able to use the issuer, so
+    // `none` is required. Confidential methods may be listed beside it: the shared
+    // ak-web issuer also serves confidential clients.
+    token_endpoint_auth_methods_supported: {
+      type: 'array',
+      contains: { const: 'none' },
+      items: { type: 'string', minLength: 1 },
+      minItems: 1,
+      uniqueItems: true,
+    },
   },
 } as const;
 

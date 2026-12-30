@@ -87,13 +87,14 @@ test.describe('protected-resource metadata (RFC 9728)', () => {
 test.describe('authorization-server metadata (RFC 8414, MCP 2026-07-28)', () => {
   test.skip(g.oauth !== null, g.oauth ?? '');
 
-  test('the ak-web issuer advertises PKCE S256, CIMD and RFC 9207 iss', async ({ request }) => {
+  test('the ak-web issuer advertises public clients, PKCE S256, CIMD and RFC 9207 iss', async ({ request }) => {
     const res = await request.get(`${AK_WEB_ORIGIN}/.well-known/oauth-authorization-server`, { maxRedirects: 0, failOnStatusCode: false });
     expect(res.status()).toBe(200);
     const doc = (await res.json()) as Record<string, unknown>;
     expect(schemaErrors('authorizationServer', doc)).toEqual([]);
     expect(doc['issuer']).toBe(AK_WEB_ORIGIN);
     expect(doc['code_challenge_methods_supported']).toEqual(['S256']);
+    expect(doc['token_endpoint_auth_methods_supported']).toContain('none');
     expect(doc['client_id_metadata_document_supported']).toBe(true);
     expect(doc['authorization_response_iss_parameter_supported']).toBe(true);
   });
