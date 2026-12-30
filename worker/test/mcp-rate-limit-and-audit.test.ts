@@ -25,6 +25,20 @@ function auditRows(sub: string): Promise<Record<string, unknown>[]> {
 }
 
 describe('MCP rate limits', () => {
+  it('charges refused ChatGPT use calls without dispatching or spending the run budget', async () => {
+    await awaitRateWindowHeadroom();
+    const sub = `acct-${randomId()}`;
+    const token = await mintMcpToken({ sub, clientId: 'https://chatgpt.com/oauth/client.json', scope: 'vault-mcp:read' });
+    for (let i = 0; i < REMOTE_ACCESS_LIMITS.mcp_calls_per_minute_per_client; i++) {
+      const denied = await callTool(token, 'secrets_run');
+      expect(denied.json.result.structuredContent.code).toBe('insufficient_scope');
+    }
+    const limited = await callTool(token, 'secrets_run');
+    expect(limited.status).toBe(429);
+    expect(Number(limited.headers.get('Retry-After'))).toBeGreaterThanOrEqual(1);
+    expect(await auditRows(sub)).toEqual([]);
+  });
+
   it('refuses a client past its per-minute budget with retry_after_s; another client is unaffected', async () => {
     await awaitRateWindowHeadroom();
     const sub = `acct-${randomId()}`;

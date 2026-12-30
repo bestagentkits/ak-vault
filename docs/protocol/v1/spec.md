@@ -2429,11 +2429,22 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   `error="invalid_token"` when a bearer token was presented and refused.
   Tool descriptors advertise their required OAuth scope in `securitySchemes` and its
   `_meta` mirror. A 401 for a recognized mirrored tool call hints `vault-mcp:read`
-  plus that tool's scope, so a client that requests exactly the hinted scopes can
-  still list and search; discovery and unknown tools hint read alone. A valid token
-  missing the tool scope receives 403 `forbidden` with `error.required_scope` (§10)
-  and a Bearer challenge covering the token's existing scopes plus the required
-  scope. The device still checks its own exec grants.
+  plus that tool's scope. For `initialize`, `server/discover`, `tools/list` and
+  requests without `Mcp-Method`, the hint is `vault-mcp:read vault-mcp:use` so
+  restarting authorization at discovery can request use consent. All other
+  unrecognized methods and mirrored tool names hint read alone. The Worker does
+  not inspect the body before authentication. The hint grants no access.
+- **Insufficient scope.** A valid token missing the tool scope receives 403
+  `forbidden` with `error.required_scope` (§10) and a Bearer challenge covering the
+  token's existing scopes plus the required scope. One compatibility exception
+  applies when the verified `client_id` is exactly `https://chatgpt.com/oauth/client.json`
+  and the missing permission is `vault-mcp:use`. This client can interpret 403
+  as an expired session and repeatedly reconnect. Return HTTP 200 with an MCP
+  tool error (`isError: true`), `code: "insufficient_scope"`,
+  `required_scope: "vault-mcp:use"`, `retryable: false` and recovery guidance in
+  both structured content and JSON text. Omit the HTTP and tool-level OAuth
+  challenges. Both refusals spend the non-tool rate budget and stop before
+  dispatch. The device still checks its own exec grants after valid consent.
 - **Protocol.** MCP revision 2026-07-28, stateless: POST only (other methods `405`),
   `server/discover`, no `Mcp-Session-Id`. A 2026-07-28 request names its version in
   `MCP-Protocol-Version`; an unsupported value answers `400` `-32022` with the
@@ -2508,9 +2519,10 @@ answers `503 sync_disabled` (§10 error body) before any token check.
   An unknown, closed or other account's request is `not_found`.
 - **Errors.** A device `error.code`, `no_device_online`, `device_offline`, `device_timeout`,
   `sealed_queue_full`, `no_seal_key`, `too_many_requests` and `rate_limited` are MCP tool errors (`isError` true) carrying
-  `{"code"}`; a token or scope failure is an HTTP `401` or `403`, a rate-limited
-  request that is not such a tool call (see rate limits) an HTTP `429 rate_limited`, and the
-  kill switch an HTTP `503 sync_disabled`, with the §10 error body. Messages never
+  `{"code"}`. Token and scope failures use HTTP `401` or `403` except for the
+  insufficient-scope tool error above. Other rate-limited requests receive
+  HTTP `429 rate_limited` (see rate limits). The kill switch returns HTTP
+  `503 sync_disabled`. These HTTP errors use the §10 error body. Messages never
   echo arguments.
 
 ### 9.9 Standalone issuer (self-hosted)
@@ -2800,7 +2812,8 @@ default.
 
 The MCP endpoint's `403 forbidden` for a valid token that lacks a tool's scope also
 carries `error.required_scope`, the public scope name the tool needs (one of the PRM
-`scopes_supported`, §9.8); no other error carries it.
+`scopes_supported`, §9.8). The ChatGPT compatibility refusal (§9.8) carries
+`required_scope` in the MCP tool result instead.
 
 Remote access adds three codes, returned by the MCP endpoint as tool errors (§9.8)
 and, except `device_timeout` on the input-request `POST`, never as the HTTP status of

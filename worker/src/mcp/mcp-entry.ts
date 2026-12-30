@@ -10,8 +10,7 @@
  * budget -> method. Every request is charged to the client's and the account's
  * budgets once (a `tools/call` that reaches its tool is charged with that tool, so
  * `run` also spends its own budget); a refused non-tool request is `429
- * rate_limited`. `tools/call` also checks the tool's scope (403
- * `insufficient_scope`). Responses
+ * rate_limited`. `tools/call` also checks the tool's scope before dispatch. Responses
  * are `application/json`; no CORS headers, so browsers cannot read them
  * cross-origin.
  */
@@ -38,7 +37,7 @@ import {
   resolveVersion,
   type ProtocolVersion,
 } from './protocol-version.js';
-import { callTool } from './tool-dispatch.js';
+import { callTool, toolResult } from './tool-dispatch.js';
 import { TOOL_DEFINITIONS, localScopeOf, localToolOf, relayToolOf, scopeOf } from './tools.js';
 import { callLocalTool } from './write-request-tools.js';
 
@@ -46,6 +45,7 @@ const SERVER_INFO = { name: 'ak-vault', title: 'AgentKit Vault', version: WORKER
 const INSTRUCTIONS =
   'Search, describe and use the secrets in your AgentKit Vault. Secret values are never returned. To store a secret you do not have, call secrets_request_input (name only) and give the user the form_url so they type the value in their browser; never ask for or pass a secret value in chat, even when that tool fails. Reads, requests and run need one of your devices online with `ak secrets sync now --watch --relay`; a set or delete with no device online is sealed and queued until a device applies it.';
 const CAPABILITIES = { tools: { listChanged: false } };
+const CHATGPT_CLIENT_ID = 'https://chatgpt.com/oauth/client.json';
 
 export async function handleMcp(request: Request, env: Env): Promise<Response> {
   const { pathname } = new URL(request.url);
@@ -223,7 +223,21 @@ async function toolsCall(env: Env, claims: McpClaims, version: ProtocolVersion, 
   if (tool === null) return refuse(rpcError(id, RPC.invalidParams, 'Unknown tool', 200));
   if (!isObject(args)) return refuse(rpcError(id, RPC.invalidParams, 'Invalid params: arguments must be an object', 200));
   const needed = scopeOf(tool);
-  if (!hasScope(claims, needed)) return refuse(insufficientScope(env, claims, needed));
+  if (!hasScope(claims, needed)) {
+    // This client treats a 403 as an expired session and repeats the same grant.
+    // Only the refusal format depends on the verified client ID. Neither an HTTP
+    // challenge nor mcp/www_authenticate should reopen the login prompt here.
+    if (needed === 'vault-mcp:use' && claims.client_id === CHATGPT_CLIENT_ID) {
+      const error = {
+        code: 'insufficient_scope',
+        required_scope: needed,
+        retryable: false,
+        message: 'AKVault is connected without vault-mcp:use. Stop retrying. Reconnect AKVault in ChatGPT settings and approve use of secrets before trying again. If that permission is missing, check the connector scopes.',
+      };
+      return refuse(rpcResult(id, complete(version, { ...toolResult(error, true) })));
+    }
+    return refuse(insufficientScope(env, claims, needed));
+  }
   // `callTool` charges the call with its tool and answers a refusal as a tool error.
   const result = await callTool(env, claims, tool, args);
   return rpcResult(id, complete(version, { ...result }));

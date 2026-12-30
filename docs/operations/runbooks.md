@@ -687,11 +687,19 @@ Stop any local `wrangler dev` or test processes you started, and remove local
 ### Cloud relay sign-in and scope recovery
 
 **MCP scope recovery.** A successful metadata search proves read access and relay
-connectivity. Requesting access and running a command require `vault-mcp:use`. If
-reconnection repeats, inspect the tool descriptor, the 403 Bearer challenge and
-`error.required_scope`. Verify that the new authorization includes the requested
-scope. A subsequent `pending_approval` comes from the device; use
-`ak secrets approve` there.
+connectivity. Both `secrets_request` and `secrets_run` require `vault-mcp:use`.
+Discovery suggests read and use together. A refresh cannot expand a read-only
+grant. If search succeeds but use fails, check the 403 Bearer challenge and
+`error.required_scope`, or the [ChatGPT tool error](../protocol/v1/spec.md#98-mcp-endpoint)
+with `code: "insufficient_scope"` and `retryable: false`. Stop automatic retries.
+
+Reconnect AKVault in the host's settings once and verify that the consent page
+includes permission to use secrets. If the page offers read alone, check the
+connector's configured scopes and refresh its discovery metadata before
+authorizing again. Keep write separate. Test with a synthetic reference and
+an approved command. A subsequent `pending_approval` is a device decision.
+Check the pinned exec grant and use `ak secrets approve` on the device for a
+pending request. Never record tokens or command arguments.
 
 **Executor CLI sign-in.** An online relay and an MCP connector sign-in are separate
 from the executor's CLI session.

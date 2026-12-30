@@ -5,7 +5,7 @@
  * dashboard tokens fail the audience and claim-set checks in `verifyMcpToken`.
  * Failures answer 401 with the `resource_metadata` challenge, plus
  * `error="invalid_token"` when a bearer token was presented; a registry outage
- * stays a fail-closed 503. Scope refusals are 403 `insufficient_scope`.
+ * stays a fail-closed 503. Tool dispatch handles valid but under-scoped grants.
  */
 import type { McpScope } from '@ak-vault/protocol';
 import { assertGrantNotRevoked } from '../auth/revocation-check.js';
@@ -19,17 +19,24 @@ import { bearerChallenge, insufficientScopeChallenge } from './protected-resourc
 
 export type McpAuthResult = { ok: true; claims: McpClaims } | { ok: false; response: Response };
 
-function unauthorized(request: Request, env: Env, tokenPresented: boolean): Response {
-  // Modern clients mirror the method and tool in headers. Use only a known
-  // tool's declared scope as a consent hint, always next to read so a client that
-  // asks for exactly the hinted scopes can still list and search afterwards;
-  // dispatch still verifies the token.
-  const name = request.headers.get('Mcp-Method') === 'tools/call' ? (decodeHeaderValue(request.headers.get('Mcp-Name') ?? '') ?? '') : '';
+function consentScopes(request: Request): McpScope[] {
+  // Some connectors restart OAuth at discovery and request exactly its hint.
+  // Legacy requests have no mirrored method. Never parse a body before auth.
+  const method = request.headers.get('Mcp-Method');
+  if (method === null || method === 'initialize' || method === 'server/discover' || method === 'tools/list') {
+    return ['vault-mcp:read', 'vault-mcp:use'];
+  }
+  if (method !== 'tools/call') return ['vault-mcp:read'];
+  const name = decodeHeaderValue(request.headers.get('Mcp-Name') ?? '') ?? '';
   const relay = relayToolOf(name);
   const local = localToolOf(name);
   const scope = relay ? scopeOf(relay) : local ? localScopeOf(local) : 'vault-mcp:read';
-  const scopes = [...new Set<McpScope>(['vault-mcp:read', scope])];
-  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': bearerChallenge(env, tokenPresented, scopes) } })));
+  return scope === 'vault-mcp:read' ? [scope] : ['vault-mcp:read', scope];
+}
+
+function unauthorized(request: Request, env: Env, tokenPresented: boolean): Response {
+  const challenge = bearerChallenge(env, tokenPresented, consentScopes(request));
+  return resultResponse(errorResult(new ApiError('unauthorized', { headers: { 'WWW-Authenticate': challenge } })));
 }
 
 /** Whether the `Authorization` header carries a bearer token (the form `bearerToken` reads). */

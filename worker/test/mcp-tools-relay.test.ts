@@ -9,6 +9,9 @@ import { guardResult } from '../src/mcp/tool-dispatch.js';
 import { answerNext, callTool, legacy, mintMcpToken, modern, structured } from './helpers/mcp-client.js';
 import { readyRelay } from './helpers/relay-client.js';
 import { VaultFixture } from './helpers/vault-fixture.js';
+import { sendRevocation } from './helpers/webhook.js';
+
+const CHATGPT = 'https://chatgpt.com/oauth/client.json';
 
 const ENTRY = { name: 'GITHUB_TOKEN', profile: { provider: { value: 'github', origin: 'local' } }, updated_at: 1_760_000_000_000 };
 
@@ -38,6 +41,46 @@ const CASES: Case[] = [
 
 describe('MCP tools over the relay', () => {
   for (const [revision, send] of [['modern', modern], ['legacy', legacy]] as const) {
+    it(`stops a ${revision} ChatGPT read-only reconnect loop and reaches the device only after use consent`, async () => {
+      const fx = await VaultFixture.create();
+      const client = { sub: fx.owner.account, clientId: CHATGPT };
+      const read = await mintMcpToken({ ...client, scope: 'vault-mcp:read' });
+      const conn = await readyRelay(fx.owner, [fx.vaultId]);
+      try {
+        for (const c of CASES.filter((entry) => entry.scope === 'vault-mcp:use')) {
+          const denied = await send(read, 'tools/call', { name: `secrets_${c.tool}`, arguments: c.args });
+          expect(denied.status).toBe(200);
+          expect(denied.json).toMatchObject({ jsonrpc: '2.0', id: 1, result: {
+            isError: true,
+            structuredContent: { code: 'insufficient_scope', required_scope: 'vault-mcp:use', retryable: false },
+          } });
+          expect(denied.json.result.content[0].text).toContain('vault-mcp:use');
+          expect(denied.headers.has('WWW-Authenticate')).toBe(false);
+          expect(denied.json.result._meta?.['mcp/www_authenticate']).toBeUndefined();
+          expect(denied.text).not.toContain('GITHUB_TOKEN');
+        }
+        // No refused request may have reached the relay ahead of this search.
+        const search = send(read, 'tools/call', { name: 'secrets_search', arguments: { query: 'git' } });
+        expect((await answerNext(conn, () => ({ ok: true, result: { items: [] } })))['tool']).toBe('search');
+        expect((await search).json.result.isError).toBe(false);
+
+        const discovery = await send(null, revision === 'legacy' ? 'initialize' : 'server/discover');
+        const scope = /scope="([^"]+)"/.exec(discovery.headers.get('WWW-Authenticate')!)?.[1];
+        expect(scope).toBe('vault-mcp:read vault-mcp:use');
+        const consented = await mintMcpToken({ ...client, scope: scope! });
+        const run = () => send(consented, 'tools/call', { name: 'secrets_run', arguments: { argv: ['fixture-version'], env: [{ var: 'K', name: 'K' }] } });
+        const pending = run();
+        await answerNext(conn, () => ({ ok: false, code: 'pending_approval' }));
+        expect(structured(await pending).code).toBe('pending_approval');
+        const approved = run();
+        const result = { exit_code: 0, stdout: '[REDACTED]', stderr: '', truncated: false };
+        await answerNext(conn, () => ({ ok: true, result }));
+        expect(structured(await approved)).toEqual(result);
+      } finally {
+        conn.close();
+      }
+    });
+
     it(`advertises the scope needed before a ${revision} client reconnects for use`, async () => {
       const fx = await VaultFixture.create();
       const read = await mintMcpToken({ sub: fx.owner.account, scope: 'vault-mcp:read' });
@@ -65,6 +108,18 @@ describe('MCP tools over the relay', () => {
       }
     });
   }
+
+  it('keeps HTTP challenges for revoked ChatGPT grants, other clients and missing write consent', async () => {
+    const fx = await VaultFixture.create();
+    const claims = { sub: fx.owner.account, scope: 'vault-mcp:read' };
+    const grantId = `grant-${fx.vaultId}`;
+    const read = await mintMcpToken({ ...claims, clientId: CHATGPT, grantId });
+    expect((await callTool(read, 'secrets_set')).status).toBe(403);
+    const other = await mintMcpToken({ ...claims, clientId: CHATGPT + '.other' });
+    expect((await callTool(other, 'secrets_run')).status).toBe(403);
+    expect((await sendRevocation({ revoke_sids: [grantId] })).status).toBe(200);
+    expect((await callTool(read, 'secrets_run')).status).toBe(401);
+  });
 
   it('refuses a local tool outside the token scopes with its required scope', async () => {
     const fx = await VaultFixture.create();
