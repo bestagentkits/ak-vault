@@ -49,7 +49,7 @@ const VAULT_REQUIRED = 'Pass vault_id: your online devices hold several vaults, 
 const VAULT_UNKNOWN = 'vault_id does not name a vault this account can use.';
 const VAULT_AUTO_UNKNOWN = 'The vault your online device holds is not one this account can use. Pass vault_id.';
 
-function toolResult(structured: Record<string, unknown>, isError: boolean): CallToolResult {
+export function toolResult(structured: Record<string, unknown>, isError: boolean): CallToolResult {
   return { content: [{ type: 'text', text: JSON.stringify(structured) }], structuredContent: structured, isError };
 }
 

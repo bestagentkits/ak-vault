@@ -31,7 +31,7 @@ test.describe('MCP challenge and discovery', () => {
     // A request that presented no token gets no error code (RFC 6750 §3.1).
     expect(challenge!.names).toEqual(['resource_metadata', 'scope']);
     expect(challenge!.params['resource_metadata']).toBe(`${BASE_URL}${PRM_PATH}`);
-    expect(challenge!.params['scope']).toBe('vault-mcp:read');
+    expect(challenge!.params['scope']).toBe('vault-mcp:read vault-mcp:use');
     expect(res.headers()['mcp-session-id']).toBeUndefined();
   });
 

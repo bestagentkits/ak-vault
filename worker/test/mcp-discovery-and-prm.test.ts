@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { fetchRaw } from './helpers/api-client.js';
 import { TEST_AUDIENCE, TEST_ISSUER } from './helpers/issuer.js';
-import { MCP_RESOURCE, mcpPost, mintMcpToken, modern } from './helpers/mcp-client.js';
+import { MCP_RESOURCE, legacy, mcpPost, mintMcpToken, modern } from './helpers/mcp-client.js';
 
 const PRM_URL = `${TEST_AUDIENCE}/.well-known/oauth-protected-resource/mcp`;
 const EXPECTED_PRM = {
@@ -54,8 +54,8 @@ describe('protected-resource metadata', () => {
 });
 
 describe('401 challenge', () => {
-  const BARE = `Bearer resource_metadata="${PRM_URL}", scope="vault-mcp:read"`;
-  const INVALID_TOKEN = `Bearer error="invalid_token", resource_metadata="${PRM_URL}", scope="vault-mcp:read"`;
+  const BARE = `Bearer resource_metadata="${PRM_URL}", scope="vault-mcp:read vault-mcp:use"`;
+  const INVALID_TOKEN = `Bearer error="invalid_token", resource_metadata="${PRM_URL}", scope="vault-mcp:read vault-mcp:use"`;
   const expectChallenge = (res: { status: number; headers: Headers; json: { error: { code: string } } }, challenge = BARE) => {
     expect(res.status).toBe(401);
     expect(res.json.error.code).toBe('unauthorized');
@@ -72,15 +72,24 @@ describe('401 challenge', () => {
     expectChallenge(await modern(null, 'server/discover', {}, { headers: { Authorization: 'Bearer ' } }));
   });
 
+  it('keeps use in the consent hint when reconnecting through discovery or a call without mirrored headers', async () => {
+    expectChallenge(await modern(null, 'tools/list'));
+    expectChallenge(await legacy('expired', 'initialize'), INVALID_TOKEN);
+    for (const name of ['secrets_request', 'secrets_run']) {
+      expectChallenge(await legacy(null, 'tools/call', { name }));
+      expectChallenge(await legacy('expired', 'tools/call', { name }, { version: null }), INVALID_TOKEN);
+    }
+  });
+
   it('preserves the advertised tool scope during reauthentication and defaults unknown names to read', async () => {
-    for (const [name, scope] of [['secrets_run', 'use'], ['secrets_request', 'use'], ['secrets_prepare_write', 'write'], ['unknown', 'read']]) {
+    for (const [name, scope] of [['secrets_run', 'use'], ['secrets_request', 'use'], ['secrets_search', 'read'], ['secrets_prepare_write', 'write'], ['unknown', 'read']]) {
       const res = await modern('expired', 'tools/call', { name, arguments: {} });
-      expectChallenge(res, INVALID_TOKEN.replace('vault-mcp:read', scope === 'read' ? 'vault-mcp:read' : `vault-mcp:read vault-mcp:${scope}`));
+      expectChallenge(res, INVALID_TOKEN.replace(' vault-mcp:use', scope === 'read' ? '' : ` vault-mcp:${scope}`));
     }
     const encoded = await modern('expired', 'tools/call', { name: 'secrets_run', arguments: {} }, {
       headers: { 'Mcp-Name': `=?base64?${btoa('secrets_run')}?=` },
     });
-    expectChallenge(encoded, INVALID_TOKEN.replace('vault-mcp:read', 'vault-mcp:read vault-mcp:use'));
+    expectChallenge(encoded, INVALID_TOKEN);
   });
 
   it('an invalid, expired, wrongly-typed or revoked bearer token adds error="invalid_token" (RFC 6750 §3.1)', async () => {
